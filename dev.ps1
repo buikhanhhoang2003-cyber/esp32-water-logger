@@ -223,27 +223,38 @@ function Read-Sdkconfig([string]$Name) {
     return $line.Matches[0].Groups[1].Value.Trim('"')
 }
 
-function Test-RoomPairs([string]$Text) {
-    # Same rules as meter_parse_rooms(): "e:w[,e:w]...", addresses 1-247, all different, at most 16 rooms.
-    if ($Text -notmatch '^\d{1,3}:\d{1,3}(,\d{1,3}:\d{1,3})*$') { return $false }
-    $ids = @($Text -split '[:,]' | ForEach-Object { [int]$_ })
-    if ($ids.Count / 2 -gt 16) { return $false }
-    if (@($ids | Where-Object { $_ -lt 1 -or $_ -gt 247 }).Count -gt 0) { return $false }
-    return @($ids | Sort-Object -Unique).Count -eq $ids.Count
+function Test-Positions([string]$Text) {
+    # Same rules as meter_parse_positions(): "n" or "a-b" items separated by commas, positions 1-39,
+    # no repeats, at most 16.
+    if ($Text -notmatch '^\d{1,2}(-\d{1,2})?(,\d{1,2}(-\d{1,2})?)*$') { return $false }
+    $positions = @()
+    foreach ($item in $Text -split ',') {
+        $bounds = @($item -split '-' | ForEach-Object { [int]$_ })
+        $first = $bounds[0]
+        $last = $bounds[-1]
+        if ($first -lt 1 -or $last -gt 39 -or $last -lt $first) { return $false }
+        $positions += $first..$last
+    }
+    if ($positions.Count -gt 16) { return $false }
+    return @($positions | Sort-Object -Unique).Count -eq $positions.Count
 }
 
 function Test-LoggerConfig {
-    # $false when the logger would stop right after boot: it checks the room list before anything else.
-    $rooms = Read-Sdkconfig "LOGGER_ROOMS"
+    # $false when the logger would stop right after boot: it checks the positions before anything else.
+    $positions = Read-Sdkconfig "LOGGER_POSITIONS"
     $uri = Read-Sdkconfig "LOGGER_MQTT_URI"
     $ssid = Read-Sdkconfig "LOGGER_WIFI_SSID"
     $ok = $true
-    if (-not $rooms) {
-        Write-Note "Chưa đặt 'Room meter addresses': firmware sẽ dừng ngay khi khởi động."
+    if (-not $positions) {
+        if (Read-Sdkconfig "LOGGER_ROOMS") {
+            Write-Note ("sdkconfig còn 'Room meter addresses' kiểu cũ (điện:nước). Nay đặt 'Meter positions': " +
+                        "vị trí n có đồng hồ điện địa chỉ 10+n, nước 50+n (cặp 1:2 cũ = vị trí 1, đồng hồ điện chuyển sang 11).")
+        }
+        Write-Note "Chưa đặt 'Meter positions': firmware sẽ dừng ngay khi khởi động."
         $ok = $false
-    } elseif (-not (Test-RoomPairs $rooms)) {
-        Write-Note ("'Room meter addresses' = `"$rooms`" không hợp lệ: cần địa chỉ Modbus dạng điện:nước, " +
-                    "ví dụ 1:2 hoặc 1:2,3:4 (số 1-247, không trùng nhau, tối đa 16 phòng).")
+    } elseif (-not (Test-Positions $positions)) {
+        Write-Note ("'Meter positions' = `"$positions`" không hợp lệ: cần số vị trí 1-39 hoặc khoảng, " +
+                    "ví dụ 1-12 hoặc 1,2,5 (không trùng nhau, tối đa 16 vị trí).")
         $ok = $false
     }
     if (-not $uri) { Write-Note "Chưa đặt 'MQTT broker URI': logger chạy offline, không gửi dữ liệu (Wi-Fi cũng không bật)." }

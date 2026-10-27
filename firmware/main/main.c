@@ -22,6 +22,7 @@
 
 #include "ddsu666.h"
 #include "meter.h"
+#include "meter_bus.h"
 #include "modbus.h"
 #include "mqtt.h"
 #include "record_queue.h"
@@ -32,6 +33,11 @@
 #define ACK_TIMEOUT_MS 5000
 /* Earlier than November 2023 means SNTP has not set the clock yet. */
 #define CLOCK_VALID_AFTER 1700000000
+#if CONFIG_LOGGER_AUTO_ASSIGN
+#define AUTO_ASSIGN true
+#else
+#define AUTO_ASSIGN false
+#endif
 
 static const char *TAG = "LOGGER";
 static char device_id[33];
@@ -176,9 +182,14 @@ static void read_meters(const room_address_t rooms[], room_reading_t readings[],
     simulate_electric(readings, count);
 #else
     /* Electric meters are CHINT DDSU666; there is no water meter profile yet, so water
-     * readings stay "unconfigured". A failing meter only marks its own reading. */
+     * readings stay "unconfigured". A failing meter only marks its own reading; one that did
+     * not answer last cycle gets a single attempt, so absent meters cost little bus time. */
     for (size_t index = 0; index < count; ++index) {
-        ddsu666_read(rooms[index].electric_slave, &readings[index].electric);
+        electric_reading_t *electric = &readings[index].electric;
+        bool silent = electric->status != NULL && strcmp(electric->status, "timeout") == 0;
+
+        electric->event = NULL;
+        ddsu666_read(rooms[index].electric_slave, silent ? 0 : CONFIG_LOGGER_RETRIES, electric);
     }
 #endif
 }
@@ -196,7 +207,7 @@ static void tally(const char *status, unsigned *ok, unsigned *failed, unsigned *
 
 /* Turns this cycle's readings into a record and queues it; without a queue partition the
  * record is sent right away and lost if the broker does not acknowledge it. */
-static void store_record(const room_reading_t readings[], size_t count)
+static void store_record(const room_address_t rooms[], const room_reading_t readings[], size_t count)
 {
     char ts[TELEMETRY_TS_LEN];
     int64_t now;
@@ -213,7 +224,7 @@ static void store_record(const room_reading_t readings[], size_t count)
         telemetry_format_time(now, ts);
         meta.ts = ts;
     }
-    char *payload = telemetry_serialize(&meta, readings, count, PAYLOAD_LIMIT);
+    char *payload = telemetry_serialize(&meta, rooms, readings, count, PAYLOAD_LIMIT);
     if (payload == NULL) {
         ESP_LOGE(TAG, "Telemetry serialization failed or payload too large");
         return;
@@ -325,6 +336,11 @@ static bool send_heartbeat(const room_address_t rooms[], const room_reading_t re
         heartbeat.ts = ts;
     }
     heartbeat.rssi_valid = mqtt_wifi_rssi(&heartbeat.rssi);
+#if !CONFIG_LOGGER_FAKE_ELECTRIC
+    heartbeat.new_meter = meter_bus_new_name(meter_bus_new_state());
+    heartbeat.scan_done = meter_bus_scan_done();
+    heartbeat.scan_found_count = meter_bus_scan_found(&heartbeat.scan_found);
+#endif
     char *payload = telemetry_heartbeat(&heartbeat, rooms, readings, count, PAYLOAD_LIMIT);
     if (payload == NULL) {
         ESP_LOGE(TAG, "Heartbeat serialization failed");
@@ -352,12 +368,15 @@ static void run_cycle(const room_address_t rooms[], room_reading_t readings[], s
     unsigned sent;
 
     read_meters(rooms, readings, count);
+#if !CONFIG_LOGGER_FAKE_ELECTRIC
+    meter_bus_handle_new(rooms, readings, count, AUTO_ASSIGN);
+#endif
     for (size_t index = 0; index < count; ++index) {
         tally(readings[index].electric.status, &ok, &failed, &unconfigured);
         tally(readings[index].water.status, &ok, &failed, &unconfigured);
     }
     status_led_cycle(ok, failed);
-    store_record(readings, count);
+    store_record(rooms, readings, count);
     if (CONFIG_LOGGER_MQTT_HEARTBEAT_TOPIC[0] != '\0' && mqtt_is_connected() &&
         (!heartbeat_sent || start_us - heartbeat_us >= (int64_t)CONFIG_LOGGER_HEARTBEAT_S * 1000000)) {
         if (send_heartbeat(rooms, readings, count)) {
@@ -366,9 +385,14 @@ static void run_cycle(const room_address_t rooms[], room_reading_t readings[], s
         }
     }
     sent = drain_queue(deadline_us);
-    int64_t elapsed_ms = (esp_timer_get_time() - start_us) / 1000;
     ESP_LOGI(TAG, "Cycle duration=%lld ms; meters ok=%u failed=%u unconfigured=%u; records sent=%u pending=%lu",
-             (long long)elapsed_ms, ok, failed, unconfigured, sent, (unsigned long)record_queue_pending());
+             (long long)((esp_timer_get_time() - start_us) / 1000), ok, failed, unconfigured, sent,
+             (unsigned long)record_queue_pending());
+#if !CONFIG_LOGGER_FAKE_ELECTRIC
+    /* The bus sweep only uses what is left of the interval, so readings stay on schedule. */
+    meter_bus_scan_continue(start_us + (int64_t)CONFIG_LOGGER_POLL_MS * 1000);
+#endif
+    int64_t elapsed_ms = (esp_timer_get_time() - start_us) / 1000;
     if (elapsed_ms < CONFIG_LOGGER_POLL_MS) {
         vTaskDelay(pdMS_TO_TICKS(CONFIG_LOGGER_POLL_MS - elapsed_ms) + 1);
     }
@@ -400,13 +424,17 @@ void app_main(void)
         status_led_fault();
         return;
     }
-    if (!meter_parse_rooms(CONFIG_LOGGER_ROOMS, rooms, METER_MAX_ROOMS, &count)) {
-        ESP_LOGE(TAG, "Room meter addresses \"%s\" invalid: expected electric:water Modbus addresses 1-247, "
-                      "all different, e.g. 1:2 or 1:2,3:4 (max %d rooms)", CONFIG_LOGGER_ROOMS, METER_MAX_ROOMS);
+    if (!meter_parse_positions(CONFIG_LOGGER_POSITIONS, rooms, METER_MAX_ROOMS, &count)) {
+        ESP_LOGE(TAG, "Meter positions \"%s\" invalid: expected positions 1-%d such as 1-12 or 1,2,5, "
+                      "no repeats, at most %d", CONFIG_LOGGER_POSITIONS, METER_MAX_POSITION, METER_MAX_ROOMS);
         status_led_fault();
         return;
     }
-    ESP_LOGI(TAG, "Building=%s rooms=%u", CONFIG_LOGGER_BUILDING_ID, (unsigned)count);
+    ESP_LOGI(TAG, "Building=%s positions=%u", CONFIG_LOGGER_BUILDING_ID, (unsigned)count);
+    for (size_t index = 0; index < count; ++index) {
+        ESP_LOGI(TAG, "Position %u (room_%u): electric meter at address %u, water meter at address %u",
+                 rooms[index].position, rooms[index].position, rooms[index].electric_slave, rooms[index].water_slave);
+    }
     err = record_queue_init(CONFIG_LOGGER_QUEUE_CAPACITY);
     if (err == ESP_OK) {
         ESP_LOGI(TAG, "Record queue: boot=%lu pending=%lu next seq=%lu capacity=%d",
@@ -434,6 +462,9 @@ void app_main(void)
     ESP_LOGW(TAG, "Electric readings are SIMULATED (test option); water readings are null");
 #else
     ESP_LOGI(TAG, "Electric meters read as CHINT DDSU666; no water meter profile yet (water readings null)");
+    ESP_LOGI(TAG, "New meters at address 1 %s", AUTO_ASSIGN ? "take the address of the only silent position"
+                                                             : "are reported, not assigned (automatic assignment off)");
+    meter_bus_scan_begin(rooms, count);
 #endif
     for (unsigned cycle = 0;; ++cycle) {
         run_cycle(rooms, readings, count);

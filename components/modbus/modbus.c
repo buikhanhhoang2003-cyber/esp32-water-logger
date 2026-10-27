@@ -1,6 +1,8 @@
 #include "modbus.h"
 
+#include <stdbool.h>
 #include <stddef.h>
+#include <string.h>
 
 #include "driver/gpio.h"
 #include "driver/uart.h"
@@ -94,41 +96,96 @@ fail:
     return err;
 }
 
-esp_err_t modbus_read(uint8_t slave, uint8_t func, uint16_t addr,
-                      uint16_t count, uint16_t *data)
+static esp_err_t send(mb_param_request_t *request, void *data, int retries, bool warn)
+{
+    esp_err_t err = ESP_FAIL;
+    int attempts = 0;
+
+    for (int attempt = 0; attempt <= retries; ++attempt) {
+        attempts = attempt + 1;
+        err = mbc_master_send_request(master, request, data);
+        if (err != ESP_ERR_TIMEOUT) {
+            break;
+        }
+    }
+    if (err != ESP_OK && warn) {
+        ESP_LOGW(TAG, "slave=%u function=%u failed after %d attempt(s): %s",
+                 request->slave_addr, request->command, attempts, esp_err_to_name(err));
+    }
+    return err;
+}
+
+static bool valid_request(uint8_t slave, uint16_t addr, uint16_t count, uint16_t max_count)
+{
+    return slave != 0 && slave <= 247 && count != 0 && count <= max_count && (uint32_t)addr + count <= 65536;
+}
+
+esp_err_t modbus_read_retry(uint8_t slave, uint8_t func, uint16_t addr, uint16_t count, uint16_t *data,
+                            int retries)
 {
     mb_param_request_t request = {0};
-    esp_err_t err;
-    int attempts = 0;
 
     if (master == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (data == NULL || slave == 0 || slave > 247 || count == 0 || count > 125) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (func != 0x03 && func != 0x04) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if ((uint32_t)addr + count > 65536) {
+    if (data == NULL || retries < 0 || !valid_request(slave, addr, count, 125) || (func != 0x03 && func != 0x04)) {
         return ESP_ERR_INVALID_ARG;
     }
     request.slave_addr = slave;
     request.command = func;
     request.reg_start = addr;
     request.reg_size = count;
-    for (int attempt = 0; attempt <= CONFIG_LOGGER_RETRIES; ++attempt) {
-        attempts = attempt + 1;
-        err = mbc_master_send_request(master, &request, data);
-        if (err != ESP_ERR_TIMEOUT) {
-            break;
-        }
+    return send(&request, data, retries, true);
+}
+
+esp_err_t modbus_read(uint8_t slave, uint8_t func, uint16_t addr, uint16_t count, uint16_t *data)
+{
+    return modbus_read_retry(slave, func, addr, count, data, CONFIG_LOGGER_RETRIES);
+}
+
+esp_err_t modbus_probe(uint8_t slave, uint16_t addr, uint16_t *value)
+{
+    mb_param_request_t request = {0};
+
+    if (master == NULL) {
+        return ESP_ERR_INVALID_STATE;
     }
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "slave=%u function=%u failed after %d attempt(s): %s",
-                 slave, func, attempts, esp_err_to_name(err));
+    if (value == NULL || !valid_request(slave, addr, 1, 1)) {
+        return ESP_ERR_INVALID_ARG;
     }
-    return err;
+    request.slave_addr = slave;
+    request.command = 0x03;
+    request.reg_start = addr;
+    request.reg_size = 1;
+    return send(&request, value, 0, false);
+}
+
+esp_err_t modbus_write(uint8_t slave, uint16_t addr, uint16_t count, const uint16_t *data)
+{
+    mb_param_request_t request = {0};
+    uint16_t values[MODBUS_WRITE_MAX];
+
+    if (master == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (data == NULL || !valid_request(slave, addr, count, MODBUS_WRITE_MAX)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    memcpy(values, data, count * sizeof(values[0]));
+    request.slave_addr = slave;
+    request.command = 0x10;
+    request.reg_start = addr;
+    request.reg_size = count;
+    return send(&request, values, 0, false);
+}
+
+uint32_t modbus_attempt_ms(void)
+{
+#ifdef CONFIG_FMB_MASTER_TIMEOUT_COOLDOWN_MS
+    return CONFIG_LOGGER_TIMEOUT_MS + CONFIG_FMB_MASTER_TIMEOUT_COOLDOWN_MS;
+#else
+    return CONFIG_LOGGER_TIMEOUT_MS;
+#endif
 }
 
 void modbus_deinit(void)

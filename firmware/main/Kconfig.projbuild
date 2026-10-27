@@ -3,14 +3,29 @@ menu "Water logger"
         string "Building identifier"
         default "building_1"
 
-    config LOGGER_ROOMS
-        string "Room meter addresses (electric:water, e.g. 1:2,3:4)"
+    config LOGGER_POSITIONS
+        string "Meter positions, NOT addresses: position n = electric 10+n, water 50+n"
         default ""
         help
-            Modbus addresses of each room's electric and water meter, one electric:water
-            pair per room, rooms separated by commas. Room numbers follow list order.
-            Example: 1:2,3:4 = room 1 has meters 1 and 2, room 2 has meters 3 and 4.
-            Addresses must be numbers 1-247, all different; at most 16 rooms.
+            Room slots on this logger's RS485 bus, as numbers and ranges: 1-12, 1,2,5 or
+            1-4,7. Positions 1-39, no repeats, at most 16 (the bus takes 32 devices).
+            Meter addresses follow from the position n: electric meter 10+n, water meter
+            50+n, so position 7 has meters 17 and 57. Address 1 is never used (new
+            meters come with it), 2-10 are for main meters. Records name each room
+            room_<n>; the server maps the position to the real room.
+
+    config LOGGER_AUTO_ASSIGN
+        bool "Give a new meter at address 1 the address of the silent position"
+        default y
+        help
+            After each read cycle the logger asks address 1, where new DDSU666 meters
+            start. When one answers and exactly one position's electric meter has not
+            answered for two cycles in a row (and its address stays silent), the logger
+            writes that address into the new meter and reads it: a replaced meter takes
+            over its room without a laptop. With no or several silent positions it only
+            reports the new meter (heartbeat "new_meter": "waiting"). Connect new meters
+            one at a time: two meters at address 1 answer together and cannot be told
+            apart.
 
     config LOGGER_UART_PORT
         int "RS485 UART port"

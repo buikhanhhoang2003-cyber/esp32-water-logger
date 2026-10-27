@@ -20,6 +20,7 @@ typedef struct {
     measurement_t power_w;
     measurement_t energy_kwh;
     const char *status;
+    const char *event;    /* "assigned": a new meter took this address during this cycle; else NULL */
 } electric_reading_t;
 
 typedef struct {
@@ -57,14 +58,18 @@ typedef struct {
     uint32_t min_free_heap;
     uint32_t queue_pending;
     uint32_t queue_dropped;
+    const char *new_meter;        /* what answers at address 1: "none", "waiting" or "garbled" */
+    bool scan_done;               /* the bus sweep after start has finished */
+    const uint8_t *scan_found;    /* addresses that answered besides the electric meters read */
+    size_t scan_found_count;
 } telemetry_heartbeat_t;
 
 void telemetry_format_time(int64_t epoch_s, char out[TELEMETRY_TS_LEN]);
 
 /* Callers release every returned string with telemetry_free(). NULL on error or when larger
- * than max_bytes. */
-char *telemetry_serialize(const telemetry_meta_t *meta, const room_reading_t readings[],
-                          size_t count, size_t max_bytes);
+ * than max_bytes. Rooms are named by position: room_<n> and "room": n. */
+char *telemetry_serialize(const telemetry_meta_t *meta, const room_address_t rooms[],
+                          const room_reading_t readings[], size_t count, size_t max_bytes);
 char *telemetry_heartbeat(const telemetry_heartbeat_t *heartbeat, const room_address_t rooms[],
                           const room_reading_t readings[], size_t count, size_t max_bytes);
 

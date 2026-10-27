@@ -47,21 +47,23 @@ Trong `config`, vào menu **Water logger**, đặt các mục dưới đây, r�
 | Mục | Giá trị |
 |---|---|
 | Building identifier | mã tòa, ví dụ `building_1` |
-| Room meter addresses (electric:water, e.g. 1:2,3:4) | **bắt buộc**: địa chỉ Modbus (số) của đồng hồ điện và nước từng phòng, ví dụ `1:2` (điện địa chỉ 1, nước địa chỉ 2); nhiều phòng: `1:2,3:4`. Không phải mã phòng hay mã tòa |
+| Meter positions, NOT addresses | **bắt buộc**: các vị trí (phòng) trên bus của board này, ví dụ `1-12` hoặc `1,2,5`; vị trí 1–39, tối đa 16. Địa chỉ đồng hồ suy ra từ vị trí *n*: điện `10+n`, nước `50+n` (xem mục 3). Không phải số phòng thật |
+| Give a new meter at address 1 the address of the silent position | bật (mặc định): đồng hồ mới thay vào tự nhận địa chỉ của vị trí đang mất tín hiệu |
 | MQTT broker URI | `mqtt://<IP máy chạy broker>:1883`; để trống = chạy offline, không gửi |
 | Wi-Fi SSID / password | mạng 2.4 GHz, cùng mạng với broker |
 | MQTT username / password | để trống nếu broker không yêu cầu |
 | RS485 (UART, TX, RX, RTS, baud) | giữ mặc định: UART2, GPIO16, GPIO17, `-1`, 9600 — khớp board iMaker và DDSU666 |
 
 Cấu hình lưu trong `firmware\sdkconfig` (có mật khẩu Wi-Fi nên không commit). Khi build, script cảnh báo
-nếu *Room meter addresses* sai hoặc *MQTT broker URI* trống; `flash` từ chối nạp khi *Room meter addresses*
+nếu *Meter positions* sai hoặc *MQTT broker URI* trống; `flash` từ chối nạp khi *Meter positions*
 sai, vì với cấu hình đó firmware dừng ngay khi khởi động.
 
 Log khi chạy đúng:
 
 ```
 I (...) LOGGER: Starting on ESP-IDF v5.3.3-dirty
-I (...) LOGGER: Building=building_1 rooms=1
+I (...) LOGGER: Building=building_1 positions=1
+I (...) LOGGER: Position 1 (room_1): electric meter at address 11, water meter at address 51
 I (...) MODBUS: RTU master ready, UART=2 baud=9600
 I (...) MQTT: Wi-Fi connected
 I (...) MQTT: Connected
@@ -107,13 +109,45 @@ Script nạp firmware cầu nối rồi mở app, kết nối luôn. Cách đấ
 [sơ đồ đấu nối](https://claude.ai/artifact/Qg4kkqgEiCsaYALGnU4vri). Cài đặt xong thì `dev.bat flash` để
 nạp lại logger.
 
+### Nhiều đồng hồ trên một bus
+
+Mọi đồng hồ trên bus chạy 9600 bps 8N1 và mỗi cái một địa chỉ riêng, theo quy ước:
+
+| Địa chỉ | Dùng cho |
+|---|---|
+| 1 | không gán: đồng hồ mới xuất xưởng ở địa chỉ này |
+| 2–10 | đồng hồ tổng, khu dùng chung (logger không đọc) |
+| 11–49 | đồng hồ điện của vị trí *n* = địa chỉ − 10 |
+| 51–89 | đồng hồ nước của vị trí *n* = địa chỉ − 50 |
+| 50, 90–99 | dự phòng |
+
+Ví dụ vị trí 7: điện 17, nước 57. Giữ địa chỉ ≤ 99 vì nút trên DDSU666 chỉ đặt được 1–99; một bus nhận tối
+đa 32 thiết bị, tức 16 vị trí có cả điện và nước. Bản ghi gửi đi gọi phòng là `room_<n>`; server ánh xạ vị
+trí sang phòng thật.
+
+- **Lắp mới:** đặt địa chỉ từng đồng hồ trước khi đấu vào bus (app DDSU666 hoặc nút trên đồng hồ), dán nhãn
+  địa chỉ, rồi khai báo vị trí trong *Meter positions*.
+- **Thay đồng hồ:** đấu đồng hồ mới (đang ở địa chỉ 1) vào chỗ cũ. Khi đúng một vị trí mất tín hiệu hai chu kỳ
+  liên tiếp, logger ghi địa chỉ của vị trí đó vào đồng hồ mới và đọc lại để xác nhận; bản ghi chu kỳ đó có
+  `"event": "assigned"` ở đồng hồ điện của phòng. Có nhiều vị trí cùng mất thì logger không đoán, chỉ báo
+  `"new_meter": "waiting"` trong heartbeat: đặt địa chỉ bằng tay. Một đồng hồ chỉ lỡ một lần đọc không bị coi
+  là đã thay.
+- **Mỗi lần chỉ đấu một đồng hồ mới:** hai đồng hồ cùng ở địa chỉ 1 trả lời chồng nhau, heartbeat báo
+  `"new_meter": "garbled"`.
+- **Quét bus:** sau khi khởi động, logger dùng thời gian rảnh giữa các chu kỳ để hỏi lần lượt địa chỉ 2–99
+  (khoảng 2–3 phút với chu kỳ 10 s). Địa chỉ nào trả lời mà không phải đồng hồ điện đang đọc thì ghi vào log
+  (`Bus scan: address ... answers`) và heartbeat (`"scan": {"done": true, "found": [...]}`): đồng hồ đặt nhầm
+  địa chỉ hoặc vị trí quên khai báo hiện ra ở đây. Muốn quét lại thì khởi động lại board.
+
 ## 4. Xử lý lỗi thường gặp
 
 | Hiện tượng | Cách xử lý |
 |---|---|
 | `Không tìm thấy ESP-IDF 5.x` | Cài ESP-IDF 5.3, hoặc chỉ đường bằng `-IdfPath` |
 | Nạp báo `Failed to connect to ESP32` hoặc cổng bận | Đóng chương trình đang giữ cổng (cửa sổ log khác, app DDSU666, Arduino). Vẫn lỗi: giữ nút BOOT khi bắt đầu nạp, hoặc thêm `-FlashBaud 115200` |
-| Log `Room meter addresses "..." invalid` | Đặt *Room meter addresses* dạng `điện:nước` bằng số, ví dụ `1:2`; địa chỉ 1–247, không trùng nhau |
+| Log `Meter positions "..." invalid` | Đặt *Meter positions* là số vị trí hoặc khoảng, ví dụ `1-12` hoặc `1,2,5`; vị trí 1–39, không trùng nhau, tối đa 16 |
+| Log `New meter at address 1 left as is: ...` | Có đồng hồ mới ở địa chỉ 1 mà logger không tự gán (lý do ghi ngay sau dấu hai chấm): đặt địa chỉ bằng tay theo mục 3 |
+| Log `Address 1 answers garbled` | Đang có hơn một đồng hồ mới ở địa chỉ 1: tháo bớt, đấu từng cái một |
 | Log `Building identifier is empty` hoặc `MQTT telemetry topic is empty` | Điền mục tương ứng trong menu *Water logger* |
 | Log `RS485 initialization failed` | Kiểm tra TX/RX/RTS trong `config`; board iMaker dùng 16/17/−1 |
 | Log `Network/MQTT startup failed` | Chưa đặt *Wi-Fi SSID*, hoặc SSID/mật khẩu quá dài (32/63 ký tự) |
