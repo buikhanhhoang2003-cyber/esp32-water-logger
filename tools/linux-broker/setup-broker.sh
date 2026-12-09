@@ -16,14 +16,18 @@
 #
 # Result:
 #   - Mosquitto on PORT, all interfaces, login required
-#   - account DEVICE_USER may publish to water-logger/# (the loggers)
+#   - account DEVICE_USER (the loggers) may publish records, heartbeats and their own status,
+#     command replies and configuration, and read the commands addressed to their own client ID
 #   - account "backend" may read water-logger/#; its password is in /etc/logsigt/backend.env
+#   - account "admin" may read water-logger/# and send commands (water-logger/cmd/<device>): for
+#     Smart Home Monitor and the web server; its password is in /etc/logsigt/admin.env
 #   - service logsigt-archive appends every message to /var/lib/logsigt/messages.log, so
 #     records acknowledged to the loggers are kept until a real backend subscribes
 set -euo pipefail
 
 SETTINGS_FILE=/etc/logsigt/broker.env
 BACKEND_ENV=/etc/logsigt/backend.env
+ADMIN_ENV=/etc/logsigt/admin.env
 INSTALLED=/usr/local/sbin/logsigt-broker-setup
 PASSWD=/etc/mosquitto/passwd
 ACL=/etc/mosquitto/acl
@@ -41,7 +45,7 @@ show_logs() {
 }
 random_password() { head -c 18 /dev/urandom | base64 | tr '+/' 'AB'; }
 valid_port() { [[ $1 =~ ^[0-9]{1,5}$ ]] && ((10#$1 >= 1 && 10#$1 <= 65535)); }
-valid_user() { [[ $1 =~ ^[A-Za-z0-9_.-]+$ && $1 != backend ]]; }
+valid_user() { [[ $1 =~ ^[A-Za-z0-9_.-]+$ && $1 != backend && $1 != admin ]]; }
 
 [ "$(id -u)" -eq 0 ] || fail "cần chạy bằng root: sudo $0"
 command -v apt-get >/dev/null || fail "script chỉ hỗ trợ Debian/Ubuntu (apt-get)"
@@ -72,7 +76,7 @@ if [ ! -f "$SETTINGS_FILE" ]; then
             read -r -p "Tên tài khoản [esp32]: " DEVICE_USER
             DEVICE_USER=${DEVICE_USER:-esp32}
             valid_user "$DEVICE_USER" && break
-            echo "Tên chỉ gồm chữ, số, _ . - và không được là 'backend'."
+            echo "Tên chỉ gồm chữ, số, _ . - và không được là 'backend' hay 'admin'."
         done
         while :; do
             read -r -s -p "Mật khẩu (Enter để tạo ngẫu nhiên): " DEVICE_PASS
@@ -118,7 +122,7 @@ while IFS= read -r line || [ -n "$line" ]; do
 done < "$SETTINGS_FILE"
 [ -n "$DEVICE_PASS" ] || fail "$SETTINGS_FILE thiếu DEVICE_PASS"
 valid_user "$DEVICE_USER" ||
-    fail "DEVICE_USER trong $SETTINGS_FILE chỉ gồm chữ, số, _ . - và không được là 'backend' (đang là '$DEVICE_USER')"
+    fail "DEVICE_USER trong $SETTINGS_FILE chỉ gồm chữ, số, _ . - và không được là 'backend' hay 'admin' (đang là '$DEVICE_USER')"
 valid_port "$PORT" || fail "PORT trong $SETTINGS_FILE phải là số từ 1 đến 65535 (đang là '$PORT')"
 PORT=$((10#$PORT))
 
@@ -144,32 +148,54 @@ fi
 apt-get install -y -q mosquitto mosquitto-clients
 mosquitto -h 2>/dev/null | head -n 1 || true
 
-step "Tài khoản MQTT: $DEVICE_USER (ESP32, chỉ gửi) và backend (chỉ đọc)"
-BACKEND_PASS=""
-if [ -f "$BACKEND_ENV" ]; then
-    BACKEND_PASS=$(sed -n 's/^MQTT_PASS=//p' "$BACKEND_ENV")
-fi
-if [ -z "$BACKEND_PASS" ]; then
-    BACKEND_PASS=$(random_password)
-    (umask 077; printf 'MQTT_PASS=%s\n' "$BACKEND_PASS" > "$BACKEND_ENV")
-fi
-chmod 600 "$BACKEND_ENV"
+step "Tài khoản MQTT: $DEVICE_USER (ESP32), backend (chỉ đọc), admin (đọc + gửi lệnh)"
+# Password of an account kept in its own root-only file, generated on the first run.
+account_password() {
+    local file=$1 password=""
+    if [ -f "$file" ]; then
+        password=$(sed -n 's/^MQTT_PASS=//p' "$file")
+    fi
+    if [ -z "$password" ]; then
+        password=$(random_password)
+        (umask 077; printf 'MQTT_PASS=%s\n' "$password" > "$file")
+    fi
+    chmod 600 "$file"
+    printf '%s' "$password"
+}
+BACKEND_PASS=$(account_password "$BACKEND_ENV")
+ADMIN_PASS=$(account_password "$ADMIN_ENV")
 # Rebuilt from the settings every run, so a renamed or removed account does not linger.
 install -m 600 /dev/null "$PASSWD.new"
 mosquitto_passwd -b "$PASSWD.new" "$DEVICE_USER" "$DEVICE_PASS"
 mosquitto_passwd -b "$PASSWD.new" backend "$BACKEND_PASS"
+mosquitto_passwd -b "$PASSWD.new" admin "$ADMIN_PASS"
 mv -f "$PASSWD.new" "$PASSWD"
 
 cat > "$ACL" <<EOF
 # Managed by logsigt-broker-setup from $SETTINGS_FILE: manual changes are overwritten.
 
-# Loggers: records, heartbeats and online/offline status (including the last will)
+# Loggers: records, heartbeats, the self-test of this script
 user $DEVICE_USER
-topic write water-logger/#
+topic write water-logger/readings
+topic write water-logger/heartbeat
+topic write water-logger/selftest
 
 # Backend and the archive service
 user backend
 topic read water-logger/#
+
+# Smart Home Monitor and the web server: everything, plus commands to the loggers
+user admin
+topic read water-logger/#
+topic write water-logger/cmd/#
+
+# Every client, under its own client ID (a logger's client ID is its device ID): online/offline
+# status (also the last will), command replies, retained configuration, and the commands
+# addressed to it. Only admin may write commands.
+pattern write water-logger/status/%c
+pattern write water-logger/resp/%c
+pattern write water-logger/config/%c
+pattern read water-logger/cmd/%c
 EOF
 chown mosquitto:mosquitto "$PASSWD" "$ACL"
 chmod 600 "$PASSWD" "$ACL"
@@ -260,6 +286,22 @@ if [ "$found" -ne 1 ]; then
 fi
 echo "OK: đăng nhập, phân quyền topic và lưu dữ liệu đều hoạt động (topic thử: water-logger/selftest)."
 
+step "Tự kiểm tra: tài khoản $DEVICE_USER không được gửi lệnh, admin thì được"
+marker="cmdtest-$(date +%s)-$$"
+mosquitto_pub -h 127.0.0.1 -p "$PORT" -u "$DEVICE_USER" -P "$DEVICE_PASS" -q 1 \
+    -t water-logger/cmd/selftest -m "{\"cmd\":\"$marker-device\"}" || true
+mosquitto_pub -h 127.0.0.1 -p "$PORT" -u admin -P "$ADMIN_PASS" -q 1 \
+    -t water-logger/cmd/selftest -m "{\"cmd\":\"$marker-admin\"}" || true
+sleep 2
+if grep -q "$marker-device" "$ARCHIVE" 2>/dev/null; then
+    fail "tài khoản $DEVICE_USER gửi được lệnh: ACL sai"
+fi
+if ! grep -q "$marker-admin" "$ARCHIVE" 2>/dev/null; then
+    show_logs
+    fail "lệnh của admin không tới broker (xem log ở trên)"
+fi
+echo "OK: chỉ admin gửi được lệnh tới các logger."
+
 printf '\nXONG. Broker MQTT chạy ở cổng %s.\n' "$PORT"
 for ip in $(hostname -I 2>/dev/null); do
     case $ip in *.*) printf '  URI cho ESP32:     mqtt://%s:%s\n' "$ip" "$PORT" ;; esac
@@ -269,7 +311,8 @@ if [ -n "$GENERATED" ]; then
     printf '  Mật khẩu vừa tạo:  %s\n' "$DEVICE_PASS"
 fi
 printf '  Tài khoản đọc:     backend (mật khẩu: sudo cat %s)\n' "$BACKEND_ENV"
+printf '  Tài khoản quản lý: admin, cho Smart Home Monitor (mật khẩu: sudo cat %s)\n' "$ADMIN_ENV"
 printf '  Dữ liệu nhận được: %s (tail -f để xem trực tiếp)\n' "$ARCHIVE"
 printf '  Log broker:        sudo tail -f %s\n' "$BROKER_LOG"
 printf '  Đổi tài khoản/cổng: sudo nano %s, rồi sudo %s\n' "$SETTINGS_FILE" "$(basename "$INSTALLED")"
-printf '\nTrên Windows: dev.bat config (menu Water logger) đặt MQTT username/password như trên và URI mqtt://<IP>:%s, rồi dev.bat flash.\n' "$PORT"
+printf '\nTrên Windows: dev.bat shm, cắm board qua USB, tab Cấu hình: đặt Broker URI mqtt://<IP>:%s và tài khoản ESP32 như trên.\n' "$PORT"

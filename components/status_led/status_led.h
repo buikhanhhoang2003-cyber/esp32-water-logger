@@ -32,6 +32,8 @@ typedef enum {
 /* network_probe is called from the LED task a few times per second and must be cheap.
  * A cycle that has not finished stall_ms after the previous one counts as a fault. */
 esp_err_t status_led_init(status_net_t (*network_probe)(void), uint32_t stall_ms);
+/* New stall limit, e.g. after the poll interval changed. */
+void status_led_set_stall(uint32_t stall_ms);
 /* Unrecoverable until reset: the logger stopped. */
 void status_led_fault(void);
 /* End of a read cycle: meters that answered and meters that failed (unconfigured ones excluded). */

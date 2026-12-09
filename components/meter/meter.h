@@ -4,42 +4,39 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Modbus address convention for one RS485 bus (a DDSU666 can only be given 1-99 from its
- * button, and the manual allows 32 devices per bus):
- *   1       never assigned: new meters leave the factory with it
- *   2-10    main / common-area meters
- *   11-49   electric meter of position n: 10 + n
- *   51-89   water meter of position n:    50 + n
- *   50, 90-99 reserved
- * A position is a room slot on this logger's bus; the server maps it to a real room. */
-#define METER_MAX_ROOMS 16
-#define METER_MAX_POSITION 39
+/* The meters on this logger's RS485 bus: a type and a Modbus address each. The logger does not
+ * know rooms; the server maps (device_id, address) to a room.
+ *
+ * Address 1 is never configured: new meters leave the factory with it, and the logger gives a
+ * new meter there the address of a configured electric meter that went silent. The manual of
+ * the DDSU666 allows 32 devices per bus. */
+#define METER_MAX_COUNT 32
 #define METER_NEW_ADDRESS 1
-#define METER_ELECTRIC_BASE 10
-#define METER_WATER_BASE 50
-#define METER_MAX_ADDRESS 99
-
-typedef struct {
-    uint8_t position;
-    uint8_t electric_slave;
-    uint8_t water_slave;
-} room_address_t;
+#define METER_MIN_ADDRESS 2
+#define METER_MAX_ADDRESS 247
 
 typedef enum {
-    METER_ROLE_INVALID,
-    METER_ROLE_NEW,       /* 1 */
-    METER_ROLE_MAIN,      /* 2-10 */
-    METER_ROLE_ELECTRIC,
-    METER_ROLE_WATER,
-    METER_ROLE_RESERVED,  /* 50, 90-99 */
-} meter_role_t;
+    METER_ELECTRIC = 0,
+    METER_WATER = 1,
+} meter_type_t;
 
-/* Parses positions such as "1-12" or "1,2,5" or "1-4,7"; positions 1-39, no repeats, at most
- * `capacity`. Fills rooms in ascending position order with the addresses of the convention. */
-bool meter_parse_positions(const char *text, room_address_t rooms[], size_t capacity, size_t *count);
+typedef struct {
+    uint8_t type;     /* meter_type_t */
+    uint8_t address;
+} meter_t;
 
-/* What the convention reserves `address` for; *position is set for electric and water addresses. */
-meter_role_t meter_address_role(unsigned address, unsigned *position);
+/* "electric" or "water"; NULL for an unknown type. */
+const char *meter_type_name(unsigned type);
+/* Accepts "electric" and "water". */
+bool meter_type_parse(const char *name, meter_type_t *type);
 
-/* Index of the only room whose `missing` flag is set: -1 when none is, -2 when several are. */
+/* NULL when the list is valid (at most METER_MAX_COUNT meters, known types, addresses
+ * METER_MIN_ADDRESS-METER_MAX_ADDRESS, each address once); otherwise what is wrong. */
+const char *meter_list_check(const meter_t meters[], size_t count);
+/* Ascending address order, so records and responses list meters the same way every time. */
+void meter_list_sort(meter_t meters[], size_t count);
+/* Index of the meter at `address`, or -1. */
+int meter_list_find(const meter_t meters[], size_t count, unsigned address);
+
+/* Index of the only entry whose `missing` flag is set: -1 when none is, -2 when several are. */
 int meter_only_missing(const bool missing[], size_t count);

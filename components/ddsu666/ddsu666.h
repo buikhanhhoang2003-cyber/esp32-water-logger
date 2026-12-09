@@ -11,7 +11,7 @@
  * `reading` including its status ("ok", "timeout", "invalid_response", "rejected" or
  * "error"); values that could not be read are marked invalid. Returns the first Modbus
  * error, ESP_OK otherwise. */
-esp_err_t ddsu666_read(uint8_t slave, int retries, electric_reading_t *reading);
+esp_err_t ddsu666_read(uint8_t slave, int retries, meter_reading_t *reading);
 
 /* One read of the Addr register (0006H), quietly. ESP_OK when a DDSU666 answers with its own
  * address, ESP_ERR_TIMEOUT when nothing answers, ESP_ERR_INVALID_RESPONSE when something else

@@ -1,31 +1,34 @@
 menu "Water logger"
-    config LOGGER_BUILDING_ID
-        string "Building identifier"
-        default "building_1"
+    comment "Building, Wi-Fi, broker, poll interval and meters: defaults only."
+    comment "Smart Home Monitor (USB) changes them on the board; saved values win."
 
-    config LOGGER_POSITIONS
-        string "Meter positions, NOT addresses: position n = electric 10+n, water 50+n"
+    config LOGGER_BUILDING_ID
+        string "Building identifier (default)"
+        default "building_1"
+        help
+            Copied into every record. The app or an MQTT command can change it.
+
+    config LOGGER_STATION_ID
+        string "Station identifier (default)"
         default ""
         help
-            Room slots on this logger's RS485 bus, as numbers and ranges: 1-12, 1,2,5 or
-            1-4,7. Positions 1-39, no repeats, at most 16 (the bus takes 32 devices).
-            Meter addresses follow from the position n: electric meter 10+n, water meter
-            50+n, so position 7 has meters 17 and 57. Address 1 is never used (new
-            meters come with it), 2-10 are for main meters. Records name each room
-            room_<n>; the server maps the position to the real room.
+            Names this board within its building, e.g. T1-01; copied into every record
+            next to the building. Empty sends "station": null. The device ID from the
+            MAC address stays the board's identity on the broker. The app or an MQTT
+            command can change it.
 
     config LOGGER_AUTO_ASSIGN
-        bool "Give a new meter at address 1 the address of the silent position"
+        bool "Give a new meter at address 1 the address of the silent meter (default)"
         default y
         help
             After each read cycle the logger asks address 1, where new DDSU666 meters
-            start. When one answers and exactly one position's electric meter has not
+            start. When one answers and exactly one configured electric meter has not
             answered for two cycles in a row (and its address stays silent), the logger
             writes that address into the new meter and reads it: a replaced meter takes
-            over its room without a laptop. With no or several silent positions it only
-            reports the new meter (heartbeat "new_meter": "waiting"). Connect new meters
-            one at a time: two meters at address 1 answer together and cannot be told
-            apart.
+            over without a laptop. With no or several silent meters it only reports the
+            new meter (heartbeat "new_meter": "waiting"). Connect new meters one at a
+            time: two meters at address 1 answer together and cannot be told apart.
+            The meter list itself is set with Smart Home Monitor or MQTT commands.
 
     config LOGGER_UART_PORT
         int "RS485 UART port"
@@ -93,20 +96,20 @@ menu "Water logger"
         default 2
 
     config LOGGER_POLL_MS
-        int "Poll interval (ms)"
-        range 1000 3600000
+        int "Poll interval (ms) (default)"
+        range 2000 3600000
         default 10000
 
     config LOGGER_MQTT_URI
-        string "MQTT broker URI (empty disables MQTT)"
+        string "MQTT broker URI (default; empty disables MQTT)"
         default ""
 
     config LOGGER_WIFI_SSID
-        string "Wi-Fi SSID"
+        string "Wi-Fi SSID (default)"
         default ""
 
     config LOGGER_WIFI_PASSWORD
-        string "Wi-Fi password"
+        string "Wi-Fi password (default)"
         default ""
 
     config LOGGER_MQTT_TOPIC
@@ -119,11 +122,11 @@ menu "Water logger"
         default 1
 
     config LOGGER_MQTT_USER
-        string "MQTT username"
+        string "MQTT username (default)"
         default ""
 
     config LOGGER_MQTT_PASSWORD
-        string "MQTT password"
+        string "MQTT password (default)"
         default ""
 
     config LOGGER_MQTT_RECONNECT_MS
@@ -150,6 +153,28 @@ menu "Water logger"
             On connect the logger publishes {"device_id":...,"online":true} retained to
             <prefix>/<device id>; when the connection is lost the broker publishes
             {"online":false} there (MQTT last will, after about 45 s).
+
+    config LOGGER_MQTT_COMMAND_TOPIC
+        string "MQTT command topic prefix (empty disables commands over MQTT)"
+        default "water-logger/cmd"
+        help
+            The logger subscribes to <prefix>/<device id> and runs each JSON command it
+            receives there, e.g. {"id":1,"cmd":"meter_add","type":"electric","addr":12}.
+            Wi-Fi and broker settings are refused over MQTT: only over USB.
+
+    config LOGGER_MQTT_RESPONSE_TOPIC
+        string "MQTT command response topic prefix"
+        default "water-logger/resp"
+        help
+            Replies to commands go to <prefix>/<device id>, carrying the command's "id".
+
+    config LOGGER_MQTT_CONFIG_TOPIC
+        string "MQTT configuration topic prefix (empty disables)"
+        default "water-logger/config"
+        help
+            After connecting and after every change the logger publishes its settings
+            (building, station, poll interval, meter list; never passwords) retained to
+            <prefix>/<device id>, so the server always knows the meter list.
 
     config LOGGER_HEARTBEAT_S
         int "Heartbeat interval (s)"
@@ -205,7 +230,7 @@ menu "Water logger"
         bool "Send simulated electric readings (test without meters)"
         default n
         help
-            Fills every room's electric reading with plausible made-up values
+            Fills every electric meter's reading with plausible made-up values
             (about 230 V, a varying current, power and a rising energy total)
             so Wi-Fi and MQTT can be tested without RS485 meters. The readings
             are sent with status "simulated". Never enable on a deployed logger.

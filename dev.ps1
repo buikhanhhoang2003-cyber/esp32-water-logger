@@ -10,6 +10,8 @@
 param(
     [Parameter(Position = 0)]
     [string]$Command = "help",
+    [Parameter(Position = 1)]
+    [string]$Value = "",
     [string]$Port = "",
     [int]$FlashBaud = 460800,
     [switch]$NoMonitor,
@@ -26,8 +28,10 @@ $Root = $PSScriptRoot
 $LoggerFw = Join-Path $Root "firmware"
 $BridgeFw = Join-Path $Root "tools\ddsu666\firmware"
 $Gui = Join-Path $Root "tools\ddsu666\gui"
+$Shm = Join-Path $Root "tools\smart-home-monitor"
 $Broker = Join-Path $Root "tools\local-broker"
 $LinuxBroker = Join-Path $Root "tools\linux-broker"
+$VersionFile = Join-Path $LoggerFw "version.txt"
 
 $Help = @"
 Cách dùng:  dev.bat <lệnh> [-Port COMx] [tùy chọn]
@@ -36,8 +40,14 @@ Firmware logger (firmware\)
   build          build firmware logger
   flash          build, nạp logger rồi mở log (thêm -NoMonitor để không mở log)
   monitor        xem log của board (Ctrl+] để thoát)
-  config         cấu hình logger: Wi-Fi, MQTT, mã tòa, danh sách đồng hồ (menuconfig)
+  config         giá trị mặc định của logger: Wi-Fi, MQTT, mã tòa, chân RS485... (menuconfig);
+                 trên board, Smart Home Monitor đổi được Wi-Fi, MQTT, mã tòa và danh sách đồng hồ
   clean          xóa thư mục build của logger và firmware cầu nối
+  version        xem phiên bản firmware (firmwareersion.txt, dạng Vxx.yy.zz);
+                 version patch | minor | major: tăng một bậc; version V01.02.03: đặt hẳn
+
+Smart Home Monitor (tools\smart-home-monitor\)
+  shm            mở app: cấu hình board qua USB (Wi-Fi, MQTT, danh sách đồng hồ), quản lý qua MQTT
 
 Công cụ đồng hồ DDSU666 (tools\ddsu666\)
   bridge         build, nạp firmware cầu nối RS485 rồi mở app, tự kết nối
@@ -49,8 +59,14 @@ Broker MQTT
   broker-deploy  cài broker Mosquitto lên host Linux qua SSH (cần -SshHost); cổng và tài khoản
                  MQTT của ESP32 lưu trên host (/etc/logsigt/broker.env), lần đầu script hỏi
 
+Firmware cho OTA trên server (cần -SshHost; server có Caddy)
+  fw-upload      đưa firmware\build\water_logger.bin (hoặc file chỉ định) lên server thành
+                 http://<server>/firmware/water_logger_Vxx.yy.zz.bin; lần đầu tự cấu hình Caddy
+  fw-list        liệt kê firmware trên server
+  fw-remove      xóa một file: dev.bat fw-remove water_logger_V01.00.01.bin -SshHost ...
+
 Khác
-  test           chạy toàn bộ test (app DDSU666 + broker)
+  test           chạy toàn bộ test (Smart Home Monitor, app DDSU666, broker)
   ports          liệt kê cổng COM
   help           in trang này
 
@@ -64,16 +80,18 @@ Tùy chọn
   -IdfPath C:\...   thư mục ESP-IDF (mặc định tìm C:\Espressif\frameworks\esp-idf-v5.*)
 
 Ví dụ
-  dev.bat config
   dev.bat flash -Port COM16
+  dev.bat version patch
+  dev.bat shm
   dev.bat bridge -Port COM16
   dev.bat broker
   dev.bat broker-deploy -SshHost ubuntu@192.168.1.50
   dev.bat broker-deploy -SshHost ubuntu@192.168.1.50 -SshPort 2222
+  dev.bat fw-upload -SshHost iot@103.56.160.173 -SshPort 24700
 "@
 
-$Commands = @("help", "build", "flash", "monitor", "config", "clean", "bridge", "bridge-build", "app", "broker",
-              "broker-deploy", "test", "ports")
+$Commands = @("help", "build", "flash", "monitor", "config", "clean", "version", "shm", "bridge", "bridge-build", "app", "broker",
+              "broker-deploy", "fw-upload", "fw-list", "fw-remove", "test", "ports")
 
 function Write-Step([string]$Text) {
     Write-Host ""
@@ -152,6 +170,15 @@ function Install-AppRequirements([string]$Python) {
     }
 }
 
+function Install-ShmRequirements([string]$Python) {
+    & $Python -c "import PySide6, paho.mqtt, serial" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Step "Cài thư viện cho Smart Home Monitor (PySide6, paho-mqtt, pyserial; lần đầu mất vài phút)"
+        & $Python -m pip install -r (Join-Path $Shm "requirements.txt")
+        if ($LASTEXITCODE -ne 0) { Stop-WithError "Không cài được thư viện (kiểm tra mạng / pip)." }
+    }
+}
+
 function Start-App([string]$Python, [string[]]$AppArgs) {
     Install-AppRequirements $Python
     Write-Step "Mở app DDSU666 $($AppArgs -join ' ')"
@@ -223,50 +250,50 @@ function Read-Sdkconfig([string]$Name) {
     return $line.Matches[0].Groups[1].Value.Trim('"')
 }
 
-function Test-Positions([string]$Text) {
-    # Same rules as meter_parse_positions(): "n" or "a-b" items separated by commas, positions 1-39,
-    # no repeats, at most 16.
-    if ($Text -notmatch '^\d{1,2}(-\d{1,2})?(,\d{1,2}(-\d{1,2})?)*$') { return $false }
-    $positions = @()
-    foreach ($item in $Text -split ',') {
-        $bounds = @($item -split '-' | ForEach-Object { [int]$_ })
-        $first = $bounds[0]
-        $last = $bounds[-1]
-        if ($first -lt 1 -or $last -gt 39 -or $last -lt $first) { return $false }
-        $positions += $first..$last
+function Update-LoggerSdkconfig {
+    # An sdkconfig made before OTA has rollback explicitly off, and sdkconfig.defaults never overrides
+    # a value that is already set: switch it on, or a bad update could not undo itself.
+    $file = Join-Path $LoggerFw "sdkconfig"
+    if (Test-Path $file) {
+        $text = [IO.File]::ReadAllText($file)
+        if ($text -match "# CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE is not set") {
+            Write-Note "Bật rollback cho OTA trong firmware\sdkconfig (CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y)"
+            $text = $text -replace "# CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE is not set", "CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y"
+            [IO.File]::WriteAllText($file, $text, (New-Object System.Text.UTF8Encoding($false)))
+        }
     }
-    if ($positions.Count -gt 16) { return $false }
-    return @($positions | Sort-Object -Unique).Count -eq $positions.Count
+    # ninja does not rerun the configuration when Kconfig.projbuild or the defaults change: new
+    # options would be missing from sdkconfig.h.
+    $header = Join-Path $LoggerFw "build\config\sdkconfig.h"
+    if (Test-Path $header) {
+        $built = (Get-Item $header).LastWriteTime
+        $inputs = @("main\Kconfig.projbuild", "sdkconfig.defaults", "partitions.csv", "sdkconfig") |
+            ForEach-Object { Join-Path $LoggerFw $_ } | Where-Object { Test-Path $_ }
+        if (@($inputs | Where-Object { (Get-Item $_).LastWriteTime -gt $built }).Count -gt 0) {
+            Write-Step "Cấu hình firmware đã đổi: chạy lại idf.py reconfigure"
+            Invoke-Idf $LoggerFw @("reconfigure")
+        }
+    }
 }
 
 function Test-LoggerConfig {
-    # $false when the logger would stop right after boot: it checks the positions before anything else.
-    $positions = Read-Sdkconfig "LOGGER_POSITIONS"
+    # Notes only: settings saved on the board (Smart Home Monitor) override these defaults, and a
+    # board without Wi-Fi or meters still starts and waits for the app.
     $uri = Read-Sdkconfig "LOGGER_MQTT_URI"
     $ssid = Read-Sdkconfig "LOGGER_WIFI_SSID"
-    $ok = $true
-    if (-not $positions) {
-        if (Read-Sdkconfig "LOGGER_ROOMS") {
-            Write-Note ("sdkconfig còn 'Room meter addresses' kiểu cũ (điện:nước). Nay đặt 'Meter positions': " +
-                        "vị trí n có đồng hồ điện địa chỉ 10+n, nước 50+n (cặp 1:2 cũ = vị trí 1, đồng hồ điện chuyển sang 11).")
-        }
-        Write-Note "Chưa đặt 'Meter positions': firmware sẽ dừng ngay khi khởi động."
-        $ok = $false
-    } elseif (-not (Test-Positions $positions)) {
-        Write-Note ("'Meter positions' = `"$positions`" không hợp lệ: cần số vị trí 1-39 hoặc khoảng, " +
-                    "ví dụ 1-12 hoặc 1,2,5 (không trùng nhau, tối đa 16 vị trí).")
-        $ok = $false
+    if (-not $uri -or -not $ssid) {
+        Write-Note "sdkconfig chưa có Wi-Fi/MQTT mặc định: đặt trên board bằng Smart Home Monitor (dev.bat shm)."
     }
-    if (-not $uri) { Write-Note "Chưa đặt 'MQTT broker URI': logger chạy offline, không gửi dữ liệu (Wi-Fi cũng không bật)." }
-    elseif (-not $ssid) { Write-Note "Có MQTT URI nhưng chưa đặt Wi-Fi SSID: logger sẽ không kết nối được." }
     if ($uri -and (Read-Sdkconfig "LOGGER_MQTT_QOS") -eq "0") {
         Write-Note "MQTT QoS = 0: bản ghi bị xóa khỏi hàng đợi ngay khi gửi, không chờ broker xác nhận (dùng QoS 1)."
     }
     if ((Read-Sdkconfig "LOGGER_FAKE_ELECTRIC") -eq "y") {
         Write-Note "Đang BẬT dữ liệu điện GIẢ LẬP (status `"simulated`"): chỉ để test, tắt trước khi lắp thật."
     }
-    if (-not $ok) { Write-Note "Sửa bằng: dev.bat config (menu Water logger)" }
-    return $ok
+    if (Read-Sdkconfig "LOGGER_POSITIONS") {
+        Write-Note "sdkconfig còn 'Meter positions' kiểu cũ: không dùng nữa. Danh sách đồng hồ (loại + địa chỉ) đặt bằng dev.bat shm."
+    }
+    return $true
 }
 
 # ---------------------------------------------------------------- Linux broker (broker-deploy)
@@ -337,6 +364,172 @@ function Invoke-BrokerDeploy {
     }
 }
 
+function Get-FirmwareVersion {
+    if (-not (Test-Path $VersionFile)) { Stop-WithError "Không có $VersionFile" }
+    return (Get-Content $VersionFile -TotalCount 1).Trim()
+}
+
+function Invoke-Version {
+    $current = Get-FirmwareVersion
+    if ($current -notmatch '^V(\d{2})\.(\d{2})\.(\d{2})$') {
+        Stop-WithError "$VersionFile phải có dạng Vxx.yy.zz (ví dụ V01.02.03), đang là '$current'."
+    }
+    if (-not $Value) {
+        Write-Host "Phiên bản firmware: $current  ($VersionFile)"
+        Write-Host "Đổi: dev.bat version patch | minor | major | Vxx.yy.zz"
+        return
+    }
+    $major = [int]$Matches[1]; $minor = [int]$Matches[2]; $patch = [int]$Matches[3]
+    switch ($Value.ToLower()) {
+        "major" { $major++; $minor = 0; $patch = 0 }
+        "minor" { $minor++; $patch = 0 }
+        "patch" { $patch++ }
+        default {
+            if ($Value.ToUpper() -notmatch '^V(\d{2})\.(\d{2})\.(\d{2})$') {
+                Stop-WithError "Phiên bản phải có dạng Vxx.yy.zz (ví dụ V01.02.03), hoặc patch / minor / major."
+            }
+            $major = [int]$Matches[1]; $minor = [int]$Matches[2]; $patch = [int]$Matches[3]
+        }
+    }
+    if ($major -gt 99 -or $minor -gt 99 -or $patch -gt 99) { Stop-WithError "Mỗi phần của phiên bản tối đa 99." }
+    $new = "V{0:D2}.{1:D2}.{2:D2}" -f $major, $minor, $patch
+    [System.IO.File]::WriteAllText($VersionFile, "$new`n", (New-Object System.Text.UTF8Encoding $false))
+    Write-Host "Phiên bản firmware: $current -> $new"
+    Write-Host "Tiếp theo: dev.bat build (file: firmware\build\water_logger.bin), rồi cập nhật bằng Smart Home Monitor."
+}
+
+# ---------------------------------------------------------------- firmware on the server
+
+$FirmwareDir = "/srv/logsigt/firmware"
+
+function Get-SshTarget {
+    if (-not $SshHost) {
+        Stop-WithError ("Thiếu -SshHost, ví dụ: dev.bat $Command -SshHost iot@103.56.160.173 -SshPort 24700 " +
+                        "(hoặc tên Host đặt trong ~/.ssh/config).")
+    }
+    foreach ($tool in @("ssh", "tar")) {
+        if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
+            Stop-WithError "Không tìm thấy $tool. Bật OpenSSH Client trong Settings > System > Optional features."
+        }
+    }
+    $options = @()
+    if ($SshPort) { $options = @("-p", "$SshPort") }
+    # The address boards use: the real host name behind an ~/.ssh/config alias.
+    $resolved = & ssh @options -G $SshHost 2>$null | Where-Object { $_ -match '^hostname ' } | Select-Object -First 1
+    $hostName = if ($resolved) { ($resolved -replace '^hostname ', '').Trim() } else { ($SshHost -split '@')[-1] }
+    return @{ Options = $options; HostName = $hostName; Ssh = ((@("ssh") + $options) -join " ") }
+}
+
+# Version inside an ESP-IDF application image (esp_app_desc_t after the image and segment headers;
+# its magic word is parsed from text: the literal 0xABCD5432 would be a negative Int32 here).
+function Get-ImageVersion([byte[]]$Bytes) {
+    if ($Bytes.Length -lt 80 -or $Bytes[0] -ne 0xE9 -or [BitConverter]::ToUInt32($Bytes, 32) -ne [Convert]::ToUInt32('ABCD5432', 16)) {
+        return $null
+    }
+    return ([Text.Encoding]::ASCII.GetString($Bytes, 48, 32) -split "`0")[0]
+}
+
+# Names of the default passwords (dev.bat config) found in the image: published, anyone could read them.
+function Find-ImageSecrets([byte[]]$Bytes) {
+    $latin1 = [Text.Encoding]::GetEncoding(28591)
+    $text = $latin1.GetString($Bytes)
+    $found = @()
+    foreach ($name in @("LOGGER_WIFI_PASSWORD", "LOGGER_MQTT_PASSWORD")) {
+        $value = Read-Sdkconfig $name
+        if ($value -and $value.Length -ge 4) {
+            $needle = $latin1.GetString([Text.Encoding]::UTF8.GetBytes($value))
+            if ($text.IndexOf($needle, [StringComparison]::Ordinal) -ge 0) { $found += $name }
+        }
+    }
+    return $found
+}
+
+function Invoke-FirmwareUpload {
+    $target = Get-SshTarget
+    $file = if ($Value) { $Value } else { Join-Path $LoggerFw "build\water_logger.bin" }
+    if (-not (Test-Path $file)) { Stop-WithError "Không có $file. Chạy dev.bat build trước." }
+    $file = (Resolve-Path $file).Path
+    $bytes = [IO.File]::ReadAllBytes($file)
+    $version = Get-ImageVersion $bytes
+    if ($version -notmatch '^V\d{2}\.\d{2}\.\d{2}$') {
+        Stop-WithError "$file không phải firmware logger có phiên bản dạng Vxx.yy.zz (đọc được: '$version')."
+    }
+    $name = "water_logger_$version.bin"
+    $sha = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
+    $url = "http://$($target.HostName)/firmware/$name"
+
+    $secrets = @(Find-ImageSecrets $bytes)
+    if ($secrets.Count -gt 0) {
+        Write-Note ("File này chứa mật khẩu mặc định ($($secrets -join ', ')) từ dev.bat config. Đặt lên $url " +
+                    "thì ai tải được file cũng đọc được. Nên xóa các mật khẩu đó trong dev.bat config rồi build lại.")
+        $answer = Read-Host "  Vẫn đưa lên? (y/N)"
+        if ($answer -notmatch '^(y|yes|c|co)$') { Stop-WithError "Đã hủy." }
+    }
+
+    $stage = Join-Path $env:TEMP "esp32-water-logger_fw_upload"
+    Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory $stage | Out-Null
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    try {
+        Copy-Item $file (Join-Path $stage $name)
+        $script = [IO.File]::ReadAllText((Join-Path $LinuxBroker "setup-firmware.sh")) -replace "`r`n", "`n"
+        [IO.File]::WriteAllText((Join-Path $stage "setup-firmware.sh"), $script, $utf8)
+        # Through cmd: a PowerShell 5.1 pipe would mangle the binary tar stream.
+        $send = Join-Path $stage "send.cmd"
+        [IO.File]::WriteAllText($send, ("@tar --format=ustar -cf - -C `"$stage`" setup-firmware.sh $name | " +
+            "$($target.Ssh) $SshHost `"d=`$(mktemp -d) && tar -xf - -C `$d && echo `$d`"`r`n"), $utf8)
+        Write-Step "Gửi $name ($([math]::Round($bytes.Length / 1024)) KB) lên $SshHost (ssh có thể hỏi mật khẩu đăng nhập)"
+        $remoteDir = (& cmd /c $send | Select-Object -Last 1)
+        if ($LASTEXITCODE -ne 0 -or $remoteDir -notmatch '^/[\w./-]+$') {
+            Stop-WithError "Không gửi được lên $SshHost. Thử '$($target.Ssh) $SshHost' để kiểm tra đăng nhập và cổng SSH."
+        }
+    } finally {
+        Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    Write-Step "Đặt file vào $FirmwareDir trên server (sudo có thể hỏi mật khẩu; lần đầu cấu hình Caddy)"
+    & ssh @($target.Options) -t $SshHost ("sudo bash $remoteDir/setup-firmware.sh $($target.HostName) " +
+                                         "$remoteDir/$name; s=`$?; rm -rf $remoteDir; exit `$s")
+    if ($LASTEXITCODE -ne 0) { Stop-WithError "Đặt firmware lên server thất bại (xem log ở trên)." }
+
+    Write-Step "Kiểm tra từ máy này: tải lại $url"
+    $check = Join-Path $env:TEMP "esp32-water-logger_fw_check.bin"
+    try {
+        (New-Object System.Net.WebClient).DownloadFile($url, $check)
+        $remoteSha = (Get-FileHash -Algorithm SHA256 $check).Hash.ToLower()
+    } catch {
+        Stop-WithError ("Không tải được $url từ máy này: $($_.Exception.InnerException.Message). " +
+                        "Board cũng sẽ không tải được: kiểm tra cấu hình Caddy và cổng 80 của server.")
+    } finally {
+        Remove-Item $check -Force -ErrorAction SilentlyContinue
+    }
+    if ($remoteSha -ne $sha) { Stop-WithError "File tải về khác file gốc (SHA-256 $remoteSha)." }
+
+    try { Set-Clipboard -Value $url } catch { }
+    Write-Host ""
+    Write-Host "Xong. Firmware $version đã có trên server:" -ForegroundColor Green
+    Write-Host "  URL:     $url   (đã chép vào clipboard)"
+    Write-Host "  SHA-256: $sha"
+    Write-Host "Cập nhật: dev.bat shm > tab Cập nhật firmware > chọn file $file"
+    Write-Host "          > Từ server > dán URL > Cập nhật board đang chọn."
+}
+
+function Invoke-FirmwareList {
+    $target = Get-SshTarget
+    Write-Step "Firmware trên $SshHost ($FirmwareDir, URL http://$($target.HostName)/firmware/<tên file>)"
+    & ssh @($target.Options) $SshHost "ls -l --time-style=+%Y-%m-%d\ %H:%M $FirmwareDir 2>/dev/null || echo '(chưa có, chạy dev.bat fw-upload)'"
+}
+
+function Invoke-FirmwareRemove {
+    $target = Get-SshTarget
+    if ($Value -notmatch '^water_logger_V\d{2}\.\d{2}\.\d{2}\.bin$') {
+        Stop-WithError "Cho tên file, ví dụ: dev.bat fw-remove water_logger_V01.00.01.bin -SshHost $SshHost"
+    }
+    Write-Step "Xóa $Value trên $SshHost (sudo có thể hỏi mật khẩu)"
+    & ssh @($target.Options) -t $SshHost "sudo rm -f $FirmwareDir/$Value && ls -l $FirmwareDir"
+    if ($LASTEXITCODE -ne 0) { Stop-WithError "Xóa thất bại." }
+}
+
 # ---------------------------------------------------------------- main
 
 if ($Commands -notcontains $Command) {
@@ -346,6 +539,11 @@ if ($Commands -notcontains $Command) {
 
 if ($Command -eq "help") { Write-Host $Help; exit 0 }
 
+if ($Command -eq "version") { Invoke-Version; exit 0 }
+if ($Command -eq "fw-upload") { Invoke-FirmwareUpload; exit 0 }
+if ($Command -eq "fw-list") { Invoke-FirmwareList; exit 0 }
+if ($Command -eq "fw-remove") { Invoke-FirmwareRemove; exit 0 }
+
 if ($Command -eq "ports") {
     $ports = @(Get-SerialPorts)
     if ($ports.Count -eq 0) { Write-Host "Không có cổng COM nào." } else { $ports | ForEach-Object { Write-Host $_.Name } }
@@ -353,7 +551,7 @@ if ($Command -eq "ports") {
 }
 
 $Python = $null
-if ($Command -in @("bridge", "app", "test")) { $Python = Find-Python }
+if ($Command -in @("bridge", "app", "test", "shm")) { $Python = Find-Python }
 if ($Command -in @("broker", "test")) { Find-Node }
 
 if ($Command -in @("build", "flash", "monitor", "config", "clean", "bridge", "bridge-build")) {
@@ -374,17 +572,17 @@ if ($Command -in @("build", "flash", "monitor", "config", "clean", "bridge", "br
 
 switch ($Command) {
     "build" {
-        Write-Step "Build firmware logger"
+        Update-LoggerSdkconfig
+        Write-Step "Build firmware logger $(Get-FirmwareVersion)"
         Invoke-Idf $LoggerFw @("build")
         $null = Test-LoggerConfig
     }
     "flash" {
         $comPort = Resolve-Port
-        Write-Step "Build firmware logger"
+        Update-LoggerSdkconfig
+        Write-Step "Build firmware logger $(Get-FirmwareVersion)"
         Invoke-Idf $LoggerFw @("build")
-        if (-not (Test-LoggerConfig)) {
-            Stop-WithError "Không nạp: với cấu hình này firmware dừng ngay khi khởi động. Chạy dev.bat config, sửa rồi nạp lại."
-        }
+        $null = Test-LoggerConfig
         $idfArgs = @("-p", $comPort, "-b", "$FlashBaud", "flash")
         if ($NoMonitor) {
             Write-Step "Nạp firmware logger vào $comPort"
@@ -424,6 +622,13 @@ switch ($Command) {
         Write-Step "Build firmware cầu nối DDSU666"
         Invoke-Idf $BridgeFw @("build")
     }
+    "shm" {
+        Install-ShmRequirements $Python
+        Write-Step "Mở Smart Home Monitor"
+        Push-Location $Shm
+        try { & $Python (Join-Path $Shm "smart_home_monitor.py") } finally { Pop-Location }
+        if ($LASTEXITCODE -ne 0) { Stop-WithError "App thoát với mã lỗi $LASTEXITCODE." }
+    }
     "app" {
         $appArgs = @()
         if ($Port) { $appArgs = @("--port", $Port.ToUpper(), "--mode", "bridge") }
@@ -441,6 +646,11 @@ switch ($Command) {
     }
     "test" {
         $failed = @()
+        Write-Step "Test Smart Home Monitor (phần giao thức)"
+        Push-Location $Shm
+        try { & $Python -m unittest discover -s tests } finally { Pop-Location }
+        if ($LASTEXITCODE -ne 0) { $failed += "Smart Home Monitor" }
+
         Write-Step "Test app DDSU666"
         Install-AppRequirements $Python
         Push-Location $Gui

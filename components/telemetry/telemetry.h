@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "cJSON.h"
 #include "meter.h"
 
 /* "2026-10-10T04:44:10Z" plus the terminating NUL. */
@@ -14,30 +15,24 @@ typedef struct {
     double value;
 } measurement_t;
 
+/* Last reading of one meter. Electric meters fill voltage_v..energy_kwh, water meters
+ * total_m3 and flow_m3h. */
 typedef struct {
+    const char *status;   /* "ok", "timeout", ..., "unsupported" (no profile for this type yet) */
+    const char *event;    /* "assigned": a new meter took this address during this cycle; else NULL */
     measurement_t voltage_v;
     measurement_t current_a;
     measurement_t power_w;
     measurement_t energy_kwh;
-    const char *status;
-    const char *event;    /* "assigned": a new meter took this address during this cycle; else NULL */
-} electric_reading_t;
-
-typedef struct {
     measurement_t total_m3;
     measurement_t flow_m3h;
-    const char *status;
-} water_reading_t;
-
-typedef struct {
-    electric_reading_t electric;
-    water_reading_t water;
-} room_reading_t;
+} meter_reading_t;
 
 /* Identifies one record; the server drops duplicates by (device_id, seq). */
 typedef struct {
     const char *device_id;
-    const char *building;
+    const char *building;  /* NULL or "": the record carries "building": null */
+    const char *station;   /* the same for "station" */
     uint32_t seq;
     uint32_t boot;
     int64_t uptime_s;
@@ -47,6 +42,7 @@ typedef struct {
 typedef struct {
     const char *device_id;
     const char *building;
+    const char *station;
     const char *firmware;
     const char *ts;
     const char *reset_reason;
@@ -59,19 +55,31 @@ typedef struct {
     uint32_t queue_pending;
     uint32_t queue_dropped;
     const char *new_meter;        /* what answers at address 1: "none", "waiting" or "garbled" */
-    bool scan_done;               /* the bus sweep after start has finished */
-    const uint8_t *scan_found;    /* addresses that answered besides the electric meters read */
+    bool scan_done;               /* every listed address has been asked */
+    const uint8_t *scan_found;    /* listed addresses that answered the scan */
     size_t scan_found_count;
+    const uint8_t *scan_missing;  /* listed addresses that stayed silent */
+    size_t scan_missing_count;
 } telemetry_heartbeat_t;
 
 void telemetry_format_time(int64_t epoch_s, char out[TELEMETRY_TS_LEN]);
+/* Adds `key`: [addresses...] to object; false when out of memory. */
+bool telemetry_add_addresses(cJSON *object, const char *key, const uint8_t addresses[], size_t count);
 
 /* Callers release every returned string with telemetry_free(). NULL on error or when larger
- * than max_bytes. Rooms are named by position: room_<n> and "room": n. */
-char *telemetry_serialize(const telemetry_meta_t *meta, const room_address_t rooms[],
-                          const room_reading_t readings[], size_t count, size_t max_bytes);
-char *telemetry_heartbeat(const telemetry_heartbeat_t *heartbeat, const room_address_t rooms[],
-                          const room_reading_t readings[], size_t count, size_t max_bytes);
+ * than max_bytes.
+ *
+ * Record: {"device_id","building","station","seq","boot","uptime_s","ts",
+ *          "meters":[{"type":"electric","addr":11,"status":"ok","voltage_v":..,"current_a":..,
+ *                     "power_w":..,"energy_kwh":..},
+ *                    {"type":"water","addr":51,"status":"unsupported","total_m3":null,"flow_m3h":null}]} */
+char *telemetry_serialize(const telemetry_meta_t *meta, const meter_t meters[],
+                          const meter_reading_t readings[], size_t count, size_t max_bytes);
+char *telemetry_heartbeat(const telemetry_heartbeat_t *heartbeat, const meter_t meters[],
+                          const meter_reading_t readings[], size_t count, size_t max_bytes);
+
+/* The "meters" array of a record, for command responses. NULL when out of memory. */
+cJSON *telemetry_meters_json(const meter_t meters[], const meter_reading_t readings[], size_t count);
 
 /* A record queued before the clock was set carries "ts": null. If it was made during the
  * current boot, its measurement time follows from its uptime: returns the record with "ts"

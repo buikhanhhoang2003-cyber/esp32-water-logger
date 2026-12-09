@@ -1,105 +1,88 @@
 #include "meter.h"
 
-static bool parse_position(const char **text, unsigned *position)
-{
-    unsigned value = 0;
-    const char *cursor = *text;
+#include <string.h>
 
-    if (*cursor < '0' || *cursor > '9') {
-        return false;
+const char *meter_type_name(unsigned type)
+{
+    switch (type) {
+    case METER_ELECTRIC:
+        return "electric";
+    case METER_WATER:
+        return "water";
+    default:
+        return NULL;
     }
-    while (*cursor >= '0' && *cursor <= '9') {
-        value = value * 10 + (unsigned)(*cursor - '0');
-        if (value > METER_MAX_POSITION) {
-            return false;
-        }
-        ++cursor;
-    }
-    if (value == 0) {
-        return false;
-    }
-    *position = value;
-    *text = cursor;
-    return true;
 }
 
-bool meter_parse_positions(const char *text, room_address_t rooms[], size_t capacity, size_t *count)
+bool meter_type_parse(const char *name, meter_type_t *type)
 {
-    bool used[METER_MAX_POSITION + 1] = {false};
-    size_t parsed = 0;
-
-    if (count == NULL || text == NULL || rooms == NULL || capacity == 0 || *text == '\0') {
+    if (name == NULL || type == NULL) {
         return false;
     }
-    *count = 0;
-    for (;;) {
-        unsigned first;
-        unsigned last;
-
-        if (!parse_position(&text, &first)) {
-            return false;
-        }
-        last = first;
-        if (*text == '-') {
-            ++text;
-            if (!parse_position(&text, &last) || last < first) {
-                return false;
-            }
-        }
-        for (unsigned position = first; position <= last; ++position) {
-            if (used[position] || parsed == capacity) {
-                return false;
-            }
-            used[position] = true;
-            ++parsed;
-        }
-        if (*text == '\0') {
-            break;
-        }
-        if (*text != ',' || text[1] == '\0') {
-            return false;
-        }
-        ++text;
+    if (strcmp(name, "electric") == 0) {
+        *type = METER_ELECTRIC;
+        return true;
     }
-    parsed = 0;
-    for (unsigned position = 1; position <= METER_MAX_POSITION; ++position) {
-        if (used[position]) {
-            rooms[parsed++] = (room_address_t){
-                .position = (uint8_t)position,
-                .electric_slave = (uint8_t)(METER_ELECTRIC_BASE + position),
-                .water_slave = (uint8_t)(METER_WATER_BASE + position),
-            };
-        }
+    if (strcmp(name, "water") == 0) {
+        *type = METER_WATER;
+        return true;
     }
-    *count = parsed;
-    return true;
+    return false;
 }
 
-meter_role_t meter_address_role(unsigned address, unsigned *position)
+const char *meter_list_check(const meter_t meters[], size_t count)
 {
-    if (address == METER_NEW_ADDRESS) {
-        return METER_ROLE_NEW;
+    bool used[METER_MAX_ADDRESS + 1] = {false};
+
+    if (count > METER_MAX_COUNT) {
+        return "too many meters: at most 32 per RS485 bus";
     }
-    if (address >= 2 && address <= METER_ELECTRIC_BASE) {
-        return METER_ROLE_MAIN;
+    if (count > 0 && meters == NULL) {
+        return "no meter list";
     }
-    if (address > METER_ELECTRIC_BASE && address <= METER_ELECTRIC_BASE + METER_MAX_POSITION) {
-        if (position != NULL) {
-            *position = address - METER_ELECTRIC_BASE;
+    for (size_t index = 0; index < count; ++index) {
+        unsigned address = meters[index].address;
+
+        if (meter_type_name(meters[index].type) == NULL) {
+            return "unknown meter type: use electric or water";
         }
-        return METER_ROLE_ELECTRIC;
-    }
-    if (address > METER_WATER_BASE && address <= METER_WATER_BASE + METER_MAX_POSITION) {
-        if (position != NULL) {
-            *position = address - METER_WATER_BASE;
+        if (address == METER_NEW_ADDRESS) {
+            return "address 1 is kept free for new meters";
         }
-        return METER_ROLE_WATER;
+        if (address < METER_MIN_ADDRESS || address > METER_MAX_ADDRESS) {
+            return "address out of range: use 2-247";
+        }
+        if (used[address]) {
+            return "address listed twice";
+        }
+        used[address] = true;
     }
-    if (address == METER_WATER_BASE || (address > METER_WATER_BASE + METER_MAX_POSITION &&
-                                        address <= METER_MAX_ADDRESS)) {
-        return METER_ROLE_RESERVED;
+    return NULL;
+}
+
+void meter_list_sort(meter_t meters[], size_t count)
+{
+    /* Insertion sort: at most 32 entries. */
+    for (size_t index = 1; index < count; ++index) {
+        meter_t meter = meters[index];
+        size_t slot = index;
+
+        while (slot > 0 && meters[slot - 1].address > meter.address) {
+            meters[slot] = meters[slot - 1];
+            --slot;
+        }
+        meters[slot] = meter;
     }
-    return METER_ROLE_INVALID;
+}
+
+int meter_list_find(const meter_t meters[], size_t count, unsigned address)
+{
+    for (size_t index = 0; index < count; ++index) {
+        if (meters[index].address == address) {
+            return (int)index;
+        }
+    }
+    return -1;
 }
 
 int meter_only_missing(const bool missing[], size_t count)

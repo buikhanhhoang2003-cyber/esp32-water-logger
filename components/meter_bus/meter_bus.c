@@ -12,84 +12,78 @@
 /* Failed address writes in a row before the logger leaves the new meter alone until it is
  * disconnected (a meter that refuses the write would otherwise be retried every cycle). */
 #define MAX_ASSIGN_FAILURES 3
-/* Cycles in a row a position's meter must stay silent before a new meter may take its
+/* Cycles in a row a configured electric meter must stay silent before a new meter may take its
  * address: one missed reading of a flaky meter is not a replacement. */
 #define SILENT_CYCLES_TO_REPLACE 2
 
 static const char *TAG = "METER_BUS";
 
 static const char REASON_DISABLED[] =
-    "automatic assignment is off (Water logger menu); set its address by hand";
+    "automatic assignment is off; set its address by hand";
 static const char REASON_NONE_MISSING[] =
-    "every configured position answers, so it replaces none; set its address by hand or add its position";
+    "every configured electric meter answers, so it replaces none; set its address by hand and add it to the list";
 static const char REASON_SEVERAL_MISSING[] =
-    "several positions are silent and it could replace any of them; set its address by hand";
+    "several electric meters are silent and it could replace any of them; set its address by hand";
 static const char REASON_TARGET_BUSY[] =
-    "the address of the only silent position answers again; nothing to replace";
+    "the address of the only silent electric meter answers again; nothing to replace";
 static const char REASON_GAVE_UP[] =
     "giving it an address failed several times; set it by hand (DDSU666 tool or the meter button)";
 
-static bool read_every_cycle[METER_MAX_ADDRESS + 1];
 static bool scan_started;
-static unsigned next_address;
-static uint8_t found[METER_BUS_MAX_FOUND];
-static size_t found_count;
+static uint8_t scan_list[METER_MAX_COUNT];
+static size_t scan_count;
+static size_t scan_index;
+static uint8_t answered[METER_BUS_MAX_FOUND];
+static size_t answered_count;
+static uint8_t silent[METER_BUS_MAX_FOUND];
+static size_t silent_count;
 
 static meter_bus_new_t new_state = METER_BUS_NEW_NONE;
 static const char *new_reason;
 static unsigned assign_failures;
-static uint8_t silent_cycles[METER_MAX_ROOMS];
+static uint8_t silent_cycles[METER_MAX_COUNT];
 
-static void describe(unsigned address, char *text, size_t size)
+void meter_bus_scan_begin(const meter_t meters[], size_t count)
 {
-    unsigned position = 0;
-
-    switch (meter_address_role(address, &position)) {
-    case METER_ROLE_NEW:
-        snprintf(text, size, "new meter (factory address)");
-        break;
-    case METER_ROLE_MAIN:
-        snprintf(text, size, "main or common-area meter, not read; a room meter needs address 10+n "
-                             "for position n");
-        break;
-    case METER_ROLE_ELECTRIC:
-        snprintf(text, size, "electric meter of position %u, which is not configured", position);
-        break;
-    case METER_ROLE_WATER:
-        snprintf(text, size, "water meter of position %u (water meters are not read yet)", position);
-        break;
-    default:
-        snprintf(text, size, "reserved address, not read; a room meter needs address 10+n for position n");
-        break;
+    scan_count = 0;
+    for (size_t index = 0; index < count && index < METER_MAX_COUNT; ++index) {
+        scan_list[scan_count++] = meters[index].address;
+    }
+    /* The list changed: silence counted against the old list means nothing now. */
+    memset(silent_cycles, 0, sizeof(silent_cycles));
+    assign_failures = 0;
+    answered_count = 0;
+    silent_count = 0;
+    scan_index = 0;
+    scan_started = true;
+    if (scan_count == 0) {
+        ESP_LOGI(TAG, "Bus scan skipped: the meter list is empty");
+    } else {
+        ESP_LOGI(TAG, "Bus scan of the %u listed address(es) runs in the idle time between read cycles",
+                 (unsigned)scan_count);
     }
 }
 
-void meter_bus_scan_begin(const room_address_t rooms[], size_t count)
+static void format_addresses(char *text, size_t size, const uint8_t addresses[], size_t count)
 {
-    memset(read_every_cycle, 0, sizeof(read_every_cycle));
-    for (size_t index = 0; index < count; ++index) {
-        read_every_cycle[rooms[index].electric_slave] = true;
+    size_t used = 0;
+
+    text[0] = '\0';
+    for (size_t index = 0; index < count && used < size; ++index) {
+        used += (size_t)snprintf(text + used, size - used, "%s%u", index == 0 ? "" : ",", addresses[index]);
     }
-    found_count = 0;
-    /* Address 1 is asked every cycle by meter_bus_handle_new(). */
-    next_address = METER_NEW_ADDRESS + 1;
-    scan_started = true;
-    ESP_LOGI(TAG, "Bus scan of addresses %u-%u runs in the idle time between read cycles",
-             next_address, METER_MAX_ADDRESS);
 }
 
 static void log_scan_result(void)
 {
-    char list[METER_BUS_MAX_FOUND * 4 + 1] = "";
-    size_t used = 0;
+    char list[METER_BUS_MAX_FOUND * 4 + 1];
 
-    for (size_t index = 0; index < found_count && used < sizeof(list); ++index) {
-        used += (size_t)snprintf(list + used, sizeof(list) - used, "%s%u", index == 0 ? "" : ",", found[index]);
-    }
-    if (found_count == 0) {
-        ESP_LOGI(TAG, "Bus scan done: only the configured electric meters answer");
+    if (silent_count == 0) {
+        ESP_LOGI(TAG, "Bus scan done: all %u listed address(es) answer", (unsigned)answered_count);
     } else {
-        ESP_LOGW(TAG, "Bus scan done: %u other address(es) answer: %s", (unsigned)found_count, list);
+        format_addresses(list, sizeof(list), silent, silent_count);
+        ESP_LOGW(TAG, "Bus scan done: %u of %u listed address(es) do not answer: %s", (unsigned)silent_count,
+                 (unsigned)scan_count, list);
     }
 }
 
@@ -97,23 +91,17 @@ bool meter_bus_scan_continue(int64_t deadline_us)
 {
     int64_t attempt_us = (int64_t)modbus_attempt_ms() * 1000;
 
-    while (scan_started && next_address <= METER_MAX_ADDRESS && esp_timer_get_time() + attempt_us < deadline_us) {
-        unsigned address = next_address++;
+    while (scan_started && scan_index < scan_count && esp_timer_get_time() + attempt_us < deadline_us) {
+        uint8_t address = scan_list[scan_index++];
+        esp_err_t err = ddsu666_identify(address);
 
-        if (!read_every_cycle[address]) {
-            esp_err_t err = ddsu666_identify((uint8_t)address);
-            /* Any frame back, even a garbled one or an exception, means a device is there. */
-            if (err == ESP_OK || err == ESP_ERR_INVALID_RESPONSE) {
-                char text[112];
-                describe(address, text, sizeof(text));
-                ESP_LOGW(TAG, "Bus scan: address %u answers%s: %s", address,
-                         err == ESP_OK ? "" : " (garbled or not a DDSU666)", text);
-                if (found_count < METER_BUS_MAX_FOUND) {
-                    found[found_count++] = (uint8_t)address;
-                }
-            }
+        /* Any frame back, even a garbled one (a water meter, another model), means a device is there. */
+        if (err == ESP_OK || err == ESP_ERR_INVALID_RESPONSE) {
+            answered[answered_count++] = address;
+        } else {
+            silent[silent_count++] = address;
         }
-        if (next_address > METER_MAX_ADDRESS) {
+        if (scan_index == scan_count) {
             log_scan_result();
         }
     }
@@ -122,13 +110,24 @@ bool meter_bus_scan_continue(int64_t deadline_us)
 
 bool meter_bus_scan_done(void)
 {
-    return scan_started && next_address > METER_MAX_ADDRESS;
+    return scan_started && scan_index >= scan_count;
+}
+
+unsigned meter_bus_scan_next(void)
+{
+    return scan_started && scan_index < scan_count ? scan_list[scan_index] : 0;
 }
 
 size_t meter_bus_scan_found(const uint8_t **addresses)
 {
-    *addresses = found;
-    return found_count;
+    *addresses = answered;
+    return answered_count;
+}
+
+size_t meter_bus_scan_missing(const uint8_t **addresses)
+{
+    *addresses = silent;
+    return silent_count;
 }
 
 static void leave_waiting(const char *reason)
@@ -154,18 +153,19 @@ static const char *assign_failure(esp_err_t err)
     }
 }
 
-int meter_bus_handle_new(const room_address_t rooms[], room_reading_t readings[], size_t count, bool assign)
+int meter_bus_handle_new(const meter_t meters[], meter_reading_t readings[], size_t count, bool assign)
 {
-    bool missing[METER_MAX_ROOMS] = {false};
+    bool missing[METER_MAX_COUNT] = {false};
     bool settling = false;
     esp_err_t err;
     uint8_t address;
     int target;
 
-    count = count < METER_MAX_ROOMS ? count : METER_MAX_ROOMS;
+    count = count < METER_MAX_COUNT ? count : METER_MAX_COUNT;
     for (size_t index = 0; index < count; ++index) {
-        const char *status = readings[index].electric.status;
-        bool silent = status != NULL && strcmp(status, "timeout") == 0;
+        const char *status = readings[index].status;
+        /* Only electric meters can be replaced: there is no water meter profile yet. */
+        bool silent = meters[index].type == METER_ELECTRIC && status != NULL && strcmp(status, "timeout") == 0;
 
         if (!silent) {
             silent_cycles[index] = 0;
@@ -203,7 +203,7 @@ int meter_bus_handle_new(const room_address_t rooms[], room_reading_t readings[]
         return -1;
     }
     if (settling) {
-        /* A position just went silent: decide once it has stayed silent long enough. */
+        /* A meter just went silent: decide once it has stayed silent long enough. */
         new_state = METER_BUS_NEW_WAITING;
         return -1;
     }
@@ -216,14 +216,13 @@ int meter_bus_handle_new(const room_address_t rooms[], room_reading_t readings[]
         leave_waiting(REASON_SEVERAL_MISSING);
         return -1;
     }
-    address = rooms[target].electric_slave;
+    address = meters[target].address;
     /* A meter that only missed this cycle's reading must not get a twin. */
     if (ddsu666_identify(address) != ESP_ERR_TIMEOUT) {
         leave_waiting(REASON_TARGET_BUSY);
         return -1;
     }
-    ESP_LOGW(TAG, "New meter at address 1: giving it address %u (electric meter of position %u)",
-             address, rooms[target].position);
+    ESP_LOGW(TAG, "New meter at address 1: giving it address %u (the silent electric meter)", address);
     err = ddsu666_set_address(METER_NEW_ADDRESS, address);
     if (err != ESP_OK) {
         ++assign_failures;
@@ -237,10 +236,9 @@ int meter_bus_handle_new(const room_address_t rooms[], room_reading_t readings[]
     silent_cycles[target] = 0;
     new_state = METER_BUS_NEW_NONE;
     new_reason = NULL;
-    ddsu666_read(address, CONFIG_LOGGER_RETRIES, &readings[target].electric);
-    readings[target].electric.event = "assigned";
-    ESP_LOGW(TAG, "Position %u now reads the new meter at address %u (status %s)",
-             rooms[target].position, address, readings[target].electric.status);
+    ddsu666_read(address, CONFIG_LOGGER_RETRIES, &readings[target]);
+    readings[target].event = "assigned";
+    ESP_LOGW(TAG, "Address %u now reads the new meter (status %s)", address, readings[target].status);
     return target;
 }
 

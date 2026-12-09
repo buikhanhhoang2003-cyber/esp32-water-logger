@@ -26,47 +26,56 @@ static bool add_measurement(cJSON *object, const char *key, measurement_t readin
     return true;
 }
 
-static bool add_room(cJSON *rooms, const room_reading_t *reading, unsigned position)
+static bool add_meter(cJSON *array, const meter_t *meter, const meter_reading_t *reading)
 {
-    char key[16];
-    cJSON *room;
-    cJSON *water;
-    cJSON *electric;
+    cJSON *object = cJSON_CreateObject();
+    const char *type = meter_type_name(meter->type);
+    bool ok;
 
-    if (reading->water.status == NULL || reading->electric.status == NULL) {
+    if (object == NULL) {
         return false;
     }
-    snprintf(key, sizeof(key), "room_%u", position);
-    room = cJSON_AddObjectToObject(rooms, key);
-    if (room == NULL) {
+    if (!cJSON_AddItemToArray(array, object)) {
+        cJSON_Delete(object);
         return false;
     }
-    water = cJSON_AddObjectToObject(room, "water");
-    electric = cJSON_AddObjectToObject(room, "electric");
-    if (water == NULL || electric == NULL) {
+    ok = type != NULL && reading->status != NULL &&
+         cJSON_AddStringToObject(object, "type", type) != NULL &&
+         cJSON_AddNumberToObject(object, "addr", meter->address) != NULL &&
+         cJSON_AddStringToObject(object, "status", reading->status) != NULL &&
+         (reading->event == NULL || cJSON_AddStringToObject(object, "event", reading->event) != NULL);
+    if (!ok) {
         return false;
     }
-    if (cJSON_AddStringToObject(water, "status", reading->water.status) == NULL ||
-        cJSON_AddStringToObject(electric, "status", reading->electric.status) == NULL) {
-        return false;
+    if (meter->type == METER_WATER) {
+        return add_measurement(object, "total_m3", reading->total_m3) &&
+               add_measurement(object, "flow_m3h", reading->flow_m3h);
     }
-    if (reading->electric.event != NULL &&
-        cJSON_AddStringToObject(electric, "event", reading->electric.event) == NULL) {
-        return false;
+    return add_measurement(object, "voltage_v", reading->voltage_v) &&
+           add_measurement(object, "current_a", reading->current_a) &&
+           add_measurement(object, "power_w", reading->power_w) &&
+           add_measurement(object, "energy_kwh", reading->energy_kwh);
+}
+
+static bool add_meters(cJSON *array, const meter_t meters[], const meter_reading_t readings[], size_t count)
+{
+    for (size_t index = 0; index < count; ++index) {
+        if (!add_meter(array, &meters[index], &readings[index])) {
+            return false;
+        }
     }
-    if (!add_measurement(water, "total_m3", reading->water.total_m3) ||
-        !add_measurement(water, "flow_m3h", reading->water.flow_m3h)) {
-        return false;
-    }
-    return add_measurement(electric, "voltage_v", reading->electric.voltage_v) &&
-           add_measurement(electric, "current_a", reading->electric.current_a) &&
-           add_measurement(electric, "power_w", reading->electric.power_w) &&
-           add_measurement(electric, "energy_kwh", reading->electric.energy_kwh);
+    return true;
 }
 
 static bool add_string_or_null(cJSON *object, const char *key, const char *value)
 {
     return (value != NULL ? cJSON_AddStringToObject(object, key, value) : cJSON_AddNullToObject(object, key)) != NULL;
+}
+
+/* An empty name is sent as null. */
+static bool add_name(cJSON *object, const char *key, const char *value)
+{
+    return add_string_or_null(object, key, value != NULL && value[0] != '\0' ? value : NULL);
 }
 
 /* Prints and frees `root`; NULL when printing fails or the text exceeds max_bytes. */
@@ -91,15 +100,15 @@ void telemetry_format_time(int64_t epoch_s, char out[TELEMETRY_TS_LEN])
     strftime(out, TELEMETRY_TS_LEN, "%Y-%m-%dT%H:%M:%SZ", &utc);
 }
 
-char *telemetry_serialize(const telemetry_meta_t *meta, const room_address_t rooms[],
-                          const room_reading_t readings[], size_t count, size_t max_bytes)
+char *telemetry_serialize(const telemetry_meta_t *meta, const meter_t meters[],
+                          const meter_reading_t readings[], size_t count, size_t max_bytes)
 {
     cJSON *root;
-    cJSON *objects;
+    cJSON *array;
     bool ok;
 
-    if (meta == NULL || meta->device_id == NULL || meta->building == NULL || meta->building[0] == '\0' ||
-        rooms == NULL || readings == NULL || count == 0 || count > METER_MAX_ROOMS || max_bytes == 0) {
+    if (meta == NULL || meta->device_id == NULL || (count > 0 && (meters == NULL || readings == NULL)) ||
+        count > METER_MAX_COUNT || max_bytes == 0) {
         return NULL;
     }
     root = cJSON_CreateObject();
@@ -107,53 +116,77 @@ char *telemetry_serialize(const telemetry_meta_t *meta, const room_address_t roo
         return NULL;
     }
     ok = cJSON_AddStringToObject(root, "device_id", meta->device_id) != NULL &&
-         cJSON_AddStringToObject(root, "building", meta->building) != NULL &&
+         add_name(root, "building", meta->building) && add_name(root, "station", meta->station) &&
          cJSON_AddNumberToObject(root, "seq", (double)meta->seq) != NULL &&
          cJSON_AddNumberToObject(root, "boot", (double)meta->boot) != NULL &&
          cJSON_AddNumberToObject(root, "uptime_s", (double)meta->uptime_s) != NULL &&
          add_string_or_null(root, "ts", meta->ts);
-    objects = ok ? cJSON_AddObjectToObject(root, "rooms") : NULL;
-    for (size_t index = 0; objects != NULL && index < count; ++index) {
-        if (!add_room(objects, &readings[index], rooms[index].position)) {
-            objects = NULL;
-        }
-    }
-    if (objects == NULL) {
+    array = ok ? cJSON_AddArrayToObject(root, "meters") : NULL;
+    if (array == NULL || !add_meters(array, meters, readings, count)) {
         cJSON_Delete(root);
         return NULL;
     }
     return finish(root, max_bytes);
 }
 
-static bool add_meter_status(cJSON *meters, unsigned room, const char *type, unsigned slave, const char *status)
+cJSON *telemetry_meters_json(const meter_t meters[], const meter_reading_t readings[], size_t count)
 {
-    cJSON *meter = cJSON_CreateObject();
+    cJSON *array;
 
-    if (meter == NULL) {
+    if (count > METER_MAX_COUNT || (count > 0 && (meters == NULL || readings == NULL))) {
+        return NULL;
+    }
+    array = cJSON_CreateArray();
+    if (array != NULL && !add_meters(array, meters, readings, count)) {
+        cJSON_Delete(array);
+        return NULL;
+    }
+    return array;
+}
+
+static bool add_meter_status(cJSON *array, const meter_t *meter, const char *status)
+{
+    cJSON *object = cJSON_CreateObject();
+    const char *type = meter_type_name(meter->type);
+
+    if (object == NULL) {
         return false;
     }
-    if (cJSON_AddNumberToObject(meter, "room", room) == NULL ||
-        cJSON_AddStringToObject(meter, "type", type) == NULL ||
-        cJSON_AddNumberToObject(meter, "slave", slave) == NULL ||
-        cJSON_AddStringToObject(meter, "status", status != NULL ? status : "unknown") == NULL ||
-        !cJSON_AddItemToArray(meters, meter)) {
-        cJSON_Delete(meter);
+    if (type == NULL || cJSON_AddStringToObject(object, "type", type) == NULL ||
+        cJSON_AddNumberToObject(object, "addr", meter->address) == NULL ||
+        cJSON_AddStringToObject(object, "status", status != NULL ? status : "unknown") == NULL ||
+        !cJSON_AddItemToArray(array, object)) {
+        cJSON_Delete(object);
         return false;
     }
     return true;
 }
 
-char *telemetry_heartbeat(const telemetry_heartbeat_t *heartbeat, const room_address_t rooms[],
-                          const room_reading_t readings[], size_t count, size_t max_bytes)
+bool telemetry_add_addresses(cJSON *object, const char *key, const uint8_t addresses[], size_t count)
+{
+    cJSON *array = cJSON_AddArrayToObject(object, key);
+
+    for (size_t index = 0; array != NULL && index < count; ++index) {
+        cJSON *address = cJSON_CreateNumber(addresses[index]);
+        if (address == NULL || !cJSON_AddItemToArray(array, address)) {
+            cJSON_Delete(address);
+            return false;
+        }
+    }
+    return array != NULL;
+}
+
+char *telemetry_heartbeat(const telemetry_heartbeat_t *heartbeat, const meter_t meters[],
+                          const meter_reading_t readings[], size_t count, size_t max_bytes)
 {
     cJSON *root;
     cJSON *scan;
-    cJSON *found;
-    cJSON *meters;
+    cJSON *array;
     bool ok;
 
-    if (heartbeat == NULL || heartbeat->device_id == NULL || rooms == NULL || readings == NULL ||
-        count > METER_MAX_ROOMS || (heartbeat->scan_found == NULL && heartbeat->scan_found_count != 0) ||
+    if (heartbeat == NULL || heartbeat->device_id == NULL || (count > 0 && (meters == NULL || readings == NULL)) ||
+        count > METER_MAX_COUNT || (heartbeat->scan_found == NULL && heartbeat->scan_found_count != 0) ||
+        (heartbeat->scan_missing == NULL && heartbeat->scan_missing_count != 0) ||
         max_bytes == 0) {
         return NULL;
     }
@@ -162,7 +195,7 @@ char *telemetry_heartbeat(const telemetry_heartbeat_t *heartbeat, const room_add
         return NULL;
     }
     ok = cJSON_AddStringToObject(root, "device_id", heartbeat->device_id) != NULL &&
-         add_string_or_null(root, "building", heartbeat->building) &&
+         add_name(root, "building", heartbeat->building) && add_name(root, "station", heartbeat->station) &&
          add_string_or_null(root, "firmware", heartbeat->firmware) &&
          add_string_or_null(root, "ts", heartbeat->ts) &&
          cJSON_AddNumberToObject(root, "uptime_s", (double)heartbeat->uptime_s) != NULL &&
@@ -176,24 +209,16 @@ char *telemetry_heartbeat(const telemetry_heartbeat_t *heartbeat, const room_add
          cJSON_AddNumberToObject(root, "queue_dropped", heartbeat->queue_dropped) != NULL &&
          add_string_or_null(root, "new_meter", heartbeat->new_meter);
     scan = ok ? cJSON_AddObjectToObject(root, "scan") : NULL;
-    found = scan != NULL && cJSON_AddBoolToObject(scan, "done", heartbeat->scan_done) != NULL
-                ? cJSON_AddArrayToObject(scan, "found") : NULL;
-    for (size_t index = 0; found != NULL && index < heartbeat->scan_found_count; ++index) {
-        cJSON *address = cJSON_CreateNumber(heartbeat->scan_found[index]);
-        if (address == NULL || !cJSON_AddItemToArray(found, address)) {
-            cJSON_Delete(address);
-            found = NULL;
+    ok = scan != NULL && cJSON_AddBoolToObject(scan, "done", heartbeat->scan_done) != NULL &&
+         telemetry_add_addresses(scan, "found", heartbeat->scan_found, heartbeat->scan_found_count) &&
+         telemetry_add_addresses(scan, "missing", heartbeat->scan_missing, heartbeat->scan_missing_count);
+    array = ok ? cJSON_AddArrayToObject(root, "meters") : NULL;
+    for (size_t index = 0; array != NULL && index < count; ++index) {
+        if (!add_meter_status(array, &meters[index], readings[index].status)) {
+            array = NULL;
         }
     }
-    meters = found != NULL ? cJSON_AddArrayToObject(root, "meters") : NULL;
-    for (size_t index = 0; meters != NULL && index < count; ++index) {
-        unsigned room = rooms[index].position;
-        if (!add_meter_status(meters, room, "electric", rooms[index].electric_slave, readings[index].electric.status) ||
-            !add_meter_status(meters, room, "water", rooms[index].water_slave, readings[index].water.status)) {
-            meters = NULL;
-        }
-    }
-    if (meters == NULL) {
+    if (array == NULL) {
         cJSON_Delete(root);
         return NULL;
     }

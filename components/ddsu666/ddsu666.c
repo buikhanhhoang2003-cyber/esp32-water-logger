@@ -54,7 +54,7 @@ static const char *status_of(esp_err_t err)
     }
 }
 
-esp_err_t ddsu666_read(uint8_t slave, int retries, electric_reading_t *reading)
+esp_err_t ddsu666_read(uint8_t slave, int retries, meter_reading_t *reading)
 {
     uint16_t instant[REG_INSTANT_COUNT];
     uint16_t energy[2];

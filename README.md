@@ -41,6 +41,7 @@ reconnection after their clients have started.
 | --- | --- |
 | `firmware/` | ESP-IDF project of the logger (`water_logger`) |
 | `components/` | Logger components: `modbus`, `meter`, `telemetry`, `logger_mqtt` |
+| `tools/smart-home-monitor/` | PC app (Python/Qt): configure a logger over USB (Wi-Fi, broker, meter list), manage and update loggers over MQTT ([README](tools/smart-home-monitor/README.md)); commands and topics in [docs/giao-thuc-lenh.md](docs/giao-thuc-lenh.md) |
 | `tools/ddsu666/` | PC app and ESP32 RS485 bridge firmware to read and configure CHINT DDSU666 meters ([README](tools/ddsu666/README.md)) |
 | `tools/local-broker/` | Local MQTT broker (Node.js) that receives the logger's messages during tests |
 | `references/` | Vendor sample code for the iMaker ESP32 board |

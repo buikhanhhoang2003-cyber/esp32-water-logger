@@ -1,3 +1,2 @@
 idf_component_register(SRCS "telemetry.c" INCLUDE_DIRS "."
-    REQUIRES meter
-    PRIV_REQUIRES json)
+    REQUIRES meter json)

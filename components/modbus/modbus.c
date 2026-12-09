@@ -88,6 +88,9 @@ esp_err_t modbus_init(void)
     if (err != ESP_OK) {
         goto fail;
     }
+    /* The library logs an error for every unanswered request, a line a second while the bus is
+     * scanned; failed reads are reported by send() instead. */
+    esp_log_level_set("MB_CONTROLLER_MASTER", ESP_LOG_NONE);
     ESP_LOGI(TAG, "RTU master ready, UART=%d baud=%d", CONFIG_LOGGER_UART_PORT, CONFIG_LOGGER_BAUD);
     return ESP_OK;
 

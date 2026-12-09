@@ -35,7 +35,7 @@ static const int pins[LED_COUNT] = {
     CONFIG_LOGGER_LED_SYSTEM_GPIO, CONFIG_LOGGER_LED_NETWORK_GPIO, CONFIG_LOGGER_LED_METER_GPIO,
 };
 static status_net_t (*probe)(void);
-static int64_t stall_us;
+static _Atomic int64_t stall_us;
 static int64_t started_us;
 static atomic_bool fault;
 static atomic_uint cycles;
@@ -175,4 +175,9 @@ void status_led_sent(void)
     if (atomic_load(&sent_pending) < 3) {
         atomic_fetch_add(&sent_pending, 1);
     }
+}
+
+void status_led_set_stall(uint32_t stall_ms)
+{
+    stall_us = (int64_t)stall_ms * 1000;
 }

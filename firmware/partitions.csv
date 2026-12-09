@@ -1,6 +1,9 @@
 # Name,   Type, SubType, Offset,   Size,     Flags
-# 4 MB flash: 1.5 MB app plus a 1 MB NVS partition for the offline record queue.
-nvs,      data, nvs,     0x9000,   0x6000,
+# 4 MB flash: two 1.5 MB app slots (OTA updates write the one not running) plus a 960 KB NVS
+# partition for the offline record queue. Changing this table needs a USB flash (dev.bat flash).
+nvs,      data, nvs,     0x9000,   0x4000,
+otadata,  data, ota,     0xd000,   0x2000,
 phy_init, data, phy,     0xf000,   0x1000,
-factory,  app,  factory, 0x10000,  0x180000,
-queue,    data, nvs,     0x190000, 0x100000,
+ota_0,    app,  ota_0,   0x10000,  0x180000,
+ota_1,    app,  ota_1,   0x190000, 0x180000,
+queue,    data, nvs,     0x310000, 0xf0000,
