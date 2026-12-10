@@ -16,8 +16,9 @@
 #
 # Result:
 #   - Mosquitto on PORT, all interfaces, login required
-#   - account DEVICE_USER (the loggers) may publish records, heartbeats and their own status,
-#     command replies and configuration, and read the commands addressed to their own client ID
+#   - every topic is water-logger/<kind>/<device ID>; account DEVICE_USER (the loggers) may
+#     publish records, heartbeats, status, command replies and configuration under its own
+#     client ID, and read the commands addressed to it
 #   - account "backend" may read water-logger/#; its password is in /etc/logsigt/backend.env
 #   - account "admin" may read water-logger/# and send commands (water-logger/cmd/<device>): for
 #     Smart Home Monitor and the web server; its password is in /etc/logsigt/admin.env
@@ -174,11 +175,14 @@ mv -f "$PASSWD.new" "$PASSWD"
 cat > "$ACL" <<EOF
 # Managed by logsigt-broker-setup from $SETTINGS_FILE: manual changes are overwritten.
 
-# Loggers: records, heartbeats, the self-test of this script
+# Loggers: the self-test of this script (records, heartbeats etc. are per client ID, below)
 user $DEVICE_USER
+topic write water-logger/selftest/+
+# Transition: firmware before per-device topics sends records and heartbeats here. Mosquitto
+# acknowledges a QoS 1 message it refuses, so without these lines such a logger would drop its
+# records. Remove once every logger runs the new firmware.
 topic write water-logger/readings
 topic write water-logger/heartbeat
-topic write water-logger/selftest
 
 # Backend and the archive service
 user backend
@@ -189,9 +193,12 @@ user admin
 topic read water-logger/#
 topic write water-logger/cmd/#
 
-# Every client, under its own client ID (a logger's client ID is its device ID): online/offline
-# status (also the last will), command replies, retained configuration, and the commands
-# addressed to it. Only admin may write commands.
+# Every client, under its own client ID (a logger's client ID is its device ID), so every topic
+# is water-logger/<kind>/<device ID>: records, heartbeats, online/offline status (also the last
+# will), command replies, retained configuration, and the commands addressed to it. Only admin
+# may write commands.
+pattern write water-logger/readings/%c
+pattern write water-logger/heartbeat/%c
 pattern write water-logger/status/%c
 pattern write water-logger/resp/%c
 pattern write water-logger/config/%c
@@ -273,7 +280,7 @@ found=0
 for attempt in 1 2 3 4 5; do
     sleep 2
     mosquitto_pub -h 127.0.0.1 -p "$PORT" -u "$DEVICE_USER" -P "$DEVICE_PASS" -q 1 \
-        -t water-logger/selftest -m "{\"selftest\":\"$marker\",\"attempt\":$attempt}" || true
+        -t water-logger/selftest/setup -m "{\"selftest\":\"$marker\",\"attempt\":$attempt}" || true
     sleep 1
     if grep -q "$marker" "$ARCHIVE" 2>/dev/null; then
         found=1
@@ -284,7 +291,7 @@ if [ "$found" -ne 1 ]; then
     show_logs
     fail "bản tin thử không tới $ARCHIVE (xem log ở trên)"
 fi
-echo "OK: đăng nhập, phân quyền topic và lưu dữ liệu đều hoạt động (topic thử: water-logger/selftest)."
+echo "OK: đăng nhập, phân quyền topic và lưu dữ liệu đều hoạt động (topic thử: water-logger/selftest/setup)."
 
 step "Tự kiểm tra: tài khoản $DEVICE_USER không được gửi lệnh, admin thì được"
 marker="cmdtest-$(date +%s)-$$"
