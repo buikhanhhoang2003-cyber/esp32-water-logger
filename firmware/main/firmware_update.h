@@ -16,6 +16,10 @@ void firmware_update_boot(void);
  * as JSON text, or "" when it had none. */
 esp_err_t firmware_update_start(const char *url, const uint8_t sha256[32], command_source_t source,
                                 const char *request_id);
+/* An update is downloading. The logger then sends nothing and runs no command (they wait in
+ * the queue), so the download has the connection and the CPU to itself; meters are still read
+ * and records queued. The end is still reported (firmware_update_poll). */
+bool firmware_update_busy(void);
 /* Call regularly: reports a finished update and restarts into it; confirms a firmware on trial
  * once the logger works (broker reached when one is set, a read cycle done), or returns to the
  * previous firmware when it does not in time. */

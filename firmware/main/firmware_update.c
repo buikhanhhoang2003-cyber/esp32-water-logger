@@ -7,6 +7,7 @@
 #include "esp_log.h"
 #include "network.h"
 #include "ota_update.h"
+#include "wifi_link.h"
 
 static const char *TAG = "FIRMWARE";
 static command_source_t requested_by;
@@ -28,6 +29,9 @@ esp_err_t firmware_update_start(const char *url, const uint8_t sha256[32], comma
     if (err == ESP_OK) {
         requested_by = source;
         snprintf(request_id, sizeof(request_id), "%s", id != NULL && sizeof(request_id) > strlen(id) ? id : "");
+        wifi_link_full_speed(true);
+        ESP_LOGW(TAG, "Downloading an update: nothing is sent and no command runs until it ends; "
+                      "meters are still read and records queued");
     }
     return err;
 }
@@ -57,6 +61,9 @@ static void check_update(void)
     if (state != OTA_UPDATE_DONE && state != OTA_UPDATE_FAILED) {
         return;
     }
+    if (state == OTA_UPDATE_FAILED) {
+        wifi_link_full_speed(false);
+    }
     report(state);
     if (state == OTA_UPDATE_DONE) {
         device_restart("into the new firmware");
@@ -81,6 +88,11 @@ static void check_trial(void)
     } else if (device_uptime_s() > OTA_UPDATE_VERIFY_S) {
         ota_update_rollback();
     }
+}
+
+bool firmware_update_busy(void)
+{
+    return ota_update_state() == OTA_UPDATE_RUNNING;
 }
 
 void firmware_update_poll(void)

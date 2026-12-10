@@ -22,6 +22,8 @@
 
 /* Longest single wait between checks of the update and the configuration to publish. */
 #define IDLE_SLICE_MS 1000
+/* The same while an update downloads: how soon its end is noticed. */
+#define BUSY_SLICE_MS 250
 
 static const char *TAG = "LOGGER";
 
@@ -32,8 +34,17 @@ static void idle_until(int64_t due_us)
     for (;;) {
         int64_t now = esp_timer_get_time();
 
-        network_publish_config();
         firmware_update_poll();
+        if (firmware_update_busy()) {
+            /* Leave the connection to the download: no command, no message, no bus scan. */
+            if (now >= due_us) {
+                return;
+            }
+            int64_t wait_ms = (due_us - now + 999) / 1000;
+            vTaskDelay(pdMS_TO_TICKS(wait_ms < BUSY_SLICE_MS ? wait_ms : BUSY_SLICE_MS));
+            continue;
+        }
+        network_publish_config();
         if (now >= due_us) {
             return;
         }
@@ -51,15 +62,18 @@ static void run_cycle(void)
     int64_t start_us = esp_timer_get_time();
     int64_t interval_us = (int64_t)settings()->poll_ms * 1000;
     meters_tally_t tally;
-    unsigned sent;
+    unsigned sent = 0;
 
-    if (meters_read(&tally)) {
+    /* Without the queue a record is sent at once: not while an update downloads. */
+    if (meters_read(&tally) && (!firmware_update_busy() || record_queue_ready())) {
         records_store();
     }
     status_led_cycle(tally.ok, tally.failed);
-    records_heartbeat();
-    /* Leave a fifth of the interval so a long backlog does not delay the next reading. */
-    sent = records_send(start_us + interval_us * 4 / 5);
+    if (!firmware_update_busy()) {
+        records_heartbeat();
+        /* Leave a fifth of the interval so a long backlog does not delay the next reading. */
+        sent = records_send(start_us + interval_us * 4 / 5);
+    }
     ESP_LOGI(TAG, "Cycle duration=%lld ms; meters=%u ok=%u failed=%u; records sent=%u pending=%lu",
              (long long)((esp_timer_get_time() - start_us) / 1000), (unsigned)settings()->meter_count, tally.ok,
              tally.failed, sent, (unsigned long)record_queue_pending());
