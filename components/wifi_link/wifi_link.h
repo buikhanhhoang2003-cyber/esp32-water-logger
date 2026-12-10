@@ -21,6 +21,9 @@ typedef struct {
 
 /* ssid "" or NULL: start the driver for scans only. */
 esp_err_t wifi_link_start(const char *ssid, const char *password);
+/* on: Wi-Fi power save off, for the most throughput (a firmware download); off: back to the
+ * default modem sleep. */
+void wifi_link_full_speed(bool on);
 /* Signal strength of the access point; false while not connected. */
 bool wifi_link_rssi(int *rssi);
 /* Dotted IPv4 address; false while there is none. */

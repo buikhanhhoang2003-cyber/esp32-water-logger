@@ -7,7 +7,9 @@
 
 /* Firmware update from a URL (http:// or https://), started by the "ota" command.
  *
- * The image is written to the other app partition while it downloads, its SHA-256 is compared
+ * The image is written to the other app partition while it downloads; a broken download goes on
+ * where it stopped (HTTP Range; from the start when the server cannot), a few seconds later and
+ * as long as the tries make progress. Its SHA-256 is compared
  * with the one the command gave, and only then does the board boot from it. A new image starts
  * "pending verify" (bootloader rollback): it must reach the broker and complete a read cycle
  * within OTA_UPDATE_VERIFY_S, or the board returns to the previous firmware.

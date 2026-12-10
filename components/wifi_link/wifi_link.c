@@ -112,6 +112,21 @@ esp_err_t wifi_link_start(const char *network, const char *password)
     return err;
 }
 
+void wifi_link_full_speed(bool on)
+{
+    esp_err_t err;
+
+    if (!started) {
+        return;
+    }
+    err = esp_wifi_set_ps(on ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Power save %s failed: %s", on ? "off" : "on", esp_err_to_name(err));
+    } else {
+        ESP_LOGI(TAG, "Power save %s", on ? "off (full speed)" : "on");
+    }
+}
+
 bool wifi_link_rssi(int *rssi)
 {
     wifi_ap_record_t ap;
