@@ -39,11 +39,10 @@ static bool add_meter(cJSON *array, const meter_t *meter, const meter_reading_t 
         cJSON_Delete(object);
         return false;
     }
-    ok = type != NULL && reading->status != NULL &&
-         cJSON_AddStringToObject(object, "type", type) != NULL &&
+    ok = type != NULL && cJSON_AddStringToObject(object, "type", type) != NULL &&
          cJSON_AddNumberToObject(object, "addr", meter->address) != NULL &&
-         cJSON_AddStringToObject(object, "status", reading->status) != NULL &&
-         (reading->event == NULL || cJSON_AddStringToObject(object, "event", reading->event) != NULL);
+         cJSON_AddStringToObject(object, "status", meter_status_name(reading->status)) != NULL &&
+         (!reading->assigned || cJSON_AddStringToObject(object, "event", "assigned") != NULL);
     if (!ok) {
         return false;
     }
@@ -67,7 +66,7 @@ static bool add_meters(cJSON *array, const meter_t meters[], const meter_reading
     return true;
 }
 
-static bool add_string_or_null(cJSON *object, const char *key, const char *value)
+bool telemetry_add_string_or_null(cJSON *object, const char *key, const char *value)
 {
     return (value != NULL ? cJSON_AddStringToObject(object, key, value) : cJSON_AddNullToObject(object, key)) != NULL;
 }
@@ -75,7 +74,7 @@ static bool add_string_or_null(cJSON *object, const char *key, const char *value
 /* An empty name is sent as null. */
 static bool add_name(cJSON *object, const char *key, const char *value)
 {
-    return add_string_or_null(object, key, value != NULL && value[0] != '\0' ? value : NULL);
+    return telemetry_add_string_or_null(object, key, value != NULL && value[0] != '\0' ? value : NULL);
 }
 
 /* Prints and frees `root`; NULL when printing fails or the text exceeds max_bytes. */
@@ -100,8 +99,8 @@ void telemetry_format_time(int64_t epoch_s, char out[TELEMETRY_TS_LEN])
     strftime(out, TELEMETRY_TS_LEN, "%Y-%m-%dT%H:%M:%SZ", &utc);
 }
 
-char *telemetry_serialize(const telemetry_meta_t *meta, const meter_t meters[],
-                          const meter_reading_t readings[], size_t count, size_t max_bytes)
+char *telemetry_record(const telemetry_meta_t *meta, const meter_t meters[], const meter_reading_t readings[],
+                       size_t count, size_t max_bytes)
 {
     cJSON *root;
     cJSON *array;
@@ -120,7 +119,7 @@ char *telemetry_serialize(const telemetry_meta_t *meta, const meter_t meters[],
          cJSON_AddNumberToObject(root, "seq", (double)meta->seq) != NULL &&
          cJSON_AddNumberToObject(root, "boot", (double)meta->boot) != NULL &&
          cJSON_AddNumberToObject(root, "uptime_s", (double)meta->uptime_s) != NULL &&
-         add_string_or_null(root, "ts", meta->ts);
+         telemetry_add_string_or_null(root, "ts", meta->ts);
     array = ok ? cJSON_AddArrayToObject(root, "meters") : NULL;
     if (array == NULL || !add_meters(array, meters, readings, count)) {
         cJSON_Delete(root);
@@ -129,7 +128,7 @@ char *telemetry_serialize(const telemetry_meta_t *meta, const meter_t meters[],
     return finish(root, max_bytes);
 }
 
-cJSON *telemetry_meters_json(const meter_t meters[], const meter_reading_t readings[], size_t count)
+cJSON *telemetry_readings_json(const meter_t meters[], const meter_reading_t readings[], size_t count)
 {
     cJSON *array;
 
@@ -144,7 +143,23 @@ cJSON *telemetry_meters_json(const meter_t meters[], const meter_reading_t readi
     return array;
 }
 
-static bool add_meter_status(cJSON *array, const meter_t *meter, const char *status)
+cJSON *telemetry_meter_list_json(const meter_t meters[], size_t count)
+{
+    cJSON *array = cJSON_CreateArray();
+
+    for (size_t index = 0; array != NULL && index < count; ++index) {
+        cJSON *meter = cJSON_CreateObject();
+        if (meter == NULL || !cJSON_AddItemToArray(array, meter) ||
+            cJSON_AddStringToObject(meter, "type", meter_type_name(meters[index].type)) == NULL ||
+            cJSON_AddNumberToObject(meter, "addr", meters[index].address) == NULL) {
+            cJSON_Delete(array);
+            return NULL;
+        }
+    }
+    return array;
+}
+
+static bool add_meter_status(cJSON *array, const meter_t *meter, meter_status_t status)
 {
     cJSON *object = cJSON_CreateObject();
     const char *type = meter_type_name(meter->type);
@@ -154,7 +169,7 @@ static bool add_meter_status(cJSON *array, const meter_t *meter, const char *sta
     }
     if (type == NULL || cJSON_AddStringToObject(object, "type", type) == NULL ||
         cJSON_AddNumberToObject(object, "addr", meter->address) == NULL ||
-        cJSON_AddStringToObject(object, "status", status != NULL ? status : "unknown") == NULL ||
+        cJSON_AddStringToObject(object, "status", meter_status_name(status)) == NULL ||
         !cJSON_AddItemToArray(array, object)) {
         cJSON_Delete(object);
         return false;
@@ -196,18 +211,18 @@ char *telemetry_heartbeat(const telemetry_heartbeat_t *heartbeat, const meter_t 
     }
     ok = cJSON_AddStringToObject(root, "device_id", heartbeat->device_id) != NULL &&
          add_name(root, "building", heartbeat->building) && add_name(root, "station", heartbeat->station) &&
-         add_string_or_null(root, "firmware", heartbeat->firmware) &&
-         add_string_or_null(root, "ts", heartbeat->ts) &&
+         telemetry_add_string_or_null(root, "firmware", heartbeat->firmware) &&
+         telemetry_add_string_or_null(root, "ts", heartbeat->ts) &&
          cJSON_AddNumberToObject(root, "uptime_s", (double)heartbeat->uptime_s) != NULL &&
          cJSON_AddNumberToObject(root, "boot", (double)heartbeat->boot) != NULL &&
-         add_string_or_null(root, "reset_reason", heartbeat->reset_reason) &&
+         telemetry_add_string_or_null(root, "reset_reason", heartbeat->reset_reason) &&
          (heartbeat->rssi_valid ? cJSON_AddNumberToObject(root, "rssi", heartbeat->rssi)
                                 : cJSON_AddNullToObject(root, "rssi")) != NULL &&
          cJSON_AddNumberToObject(root, "free_heap", heartbeat->free_heap) != NULL &&
          cJSON_AddNumberToObject(root, "min_free_heap", heartbeat->min_free_heap) != NULL &&
          cJSON_AddNumberToObject(root, "queue_pending", heartbeat->queue_pending) != NULL &&
          cJSON_AddNumberToObject(root, "queue_dropped", heartbeat->queue_dropped) != NULL &&
-         add_string_or_null(root, "new_meter", heartbeat->new_meter);
+         telemetry_add_string_or_null(root, "new_meter", heartbeat->new_meter);
     scan = ok ? cJSON_AddObjectToObject(root, "scan") : NULL;
     ok = scan != NULL && cJSON_AddBoolToObject(scan, "done", heartbeat->scan_done) != NULL &&
          telemetry_add_addresses(scan, "found", heartbeat->scan_found, heartbeat->scan_found_count) &&

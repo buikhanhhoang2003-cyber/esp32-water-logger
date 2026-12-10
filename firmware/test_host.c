@@ -56,19 +56,26 @@ static void test_meter_list(void)
     assert(meter_only_missing(missing, 3) == -2);
     missing[1] = missing[2] = false;
     assert(meter_only_missing(missing, 3) == -1);
+
+    assert(strcmp(meter_status_name(METER_STATUS_PENDING), "pending") == 0);
+    assert(strcmp(meter_status_name(METER_STATUS_INVALID_RESPONSE), "invalid_response") == 0);
+    assert(strcmp(meter_status_name((meter_status_t)99), "unknown") == 0);
+    assert(meter_status_answered(METER_STATUS_SIMULATED) && !meter_status_answered(METER_STATUS_TIMEOUT));
+    assert(meter_status_failed(METER_STATUS_REJECTED) && !meter_status_failed(METER_STATUS_UNSUPPORTED));
+    assert(!meter_status_failed(METER_STATUS_PENDING) && !meter_status_failed(METER_STATUS_OK));
 }
 
 static void test_record(void)
 {
     meter_t meters[2] = {{METER_ELECTRIC, 11}, {METER_WATER, 51}};
     meter_reading_t readings[2] = {
-        {.status = "ok", .event = "assigned", .voltage_v = {true, 229.6}, .current_a = {true, 2.315},
+        {.status = METER_STATUS_OK, .assigned = true, .voltage_v = {true, 229.6}, .current_a = {true, 2.315},
          .power_w = {true, 486.2}, .energy_kwh = {false, 0}},
-        {.status = "unsupported"},
+        {.status = METER_STATUS_UNSUPPORTED},
     };
     telemetry_meta_t meta = {.device_id = "ESP32_ABCDEF", .building = "B1", .station = "T1-01", .seq = 7, .boot = 3, .uptime_s = 42,
                              .ts = "2026-12-09T03:00:00Z"};
-    char *text = telemetry_serialize(&meta, meters, readings, 2, 4096);
+    char *text = telemetry_record(&meta, meters, readings, 2, 4096);
     cJSON *root = cJSON_Parse(text);
     cJSON *list = cJSON_GetObjectItem(root, "meters");
     cJSON *electric = cJSON_GetArrayItem(list, 0);
@@ -94,7 +101,7 @@ static void test_record(void)
     meta.building = "";
     meta.station = NULL;
     meta.ts = NULL;
-    text = telemetry_serialize(&meta, meters, readings, 0, 4096);
+    text = telemetry_record(&meta, meters, readings, 0, 4096);
     root = cJSON_Parse(text);
     assert(cJSON_IsNull(cJSON_GetObjectItem(root, "building")) && cJSON_IsNull(cJSON_GetObjectItem(root, "ts")));
     assert(cJSON_IsNull(cJSON_GetObjectItem(root, "station")));
@@ -102,20 +109,20 @@ static void test_record(void)
     cJSON_Delete(root);
     telemetry_free(text);
 
-    assert(telemetry_serialize(&meta, meters, readings, 2, 50) == NULL);  /* too large */
+    assert(telemetry_record(&meta, meters, readings, 2, 50) == NULL);  /* too large */
 
     /* 32 electric meters with every value fit in the firmware's 8 KB limit. */
     meter_t many[METER_MAX_COUNT];
     meter_reading_t full[METER_MAX_COUNT];
     for (unsigned index = 0; index < METER_MAX_COUNT; ++index) {
         many[index] = (meter_t){METER_ELECTRIC, (uint8_t)(100 + index)};
-        full[index] = (meter_reading_t){.status = "invalid_response", .voltage_v = {true, 229.61},
+        full[index] = (meter_reading_t){.status = METER_STATUS_INVALID_RESPONSE, .voltage_v = {true, 229.61},
                                         .current_a = {true, 12.345}, .power_w = {true, 2830.5},
                                         .energy_kwh = {true, 123456.78}};
     }
     meta.building = "building_with_a_long_name_123456";
     meta.ts = "2026-12-09T03:00:00Z";
-    text = telemetry_serialize(&meta, many, full, METER_MAX_COUNT, 8192);
+    text = telemetry_record(&meta, many, full, METER_MAX_COUNT, 8192);
     assert(text != NULL);
     printf("32 meters: %zu bytes\n", strlen(text));
     telemetry_free(text);
@@ -124,7 +131,7 @@ static void test_record(void)
 static void test_heartbeat_and_fill(void)
 {
     meter_t meters[1] = {{METER_ELECTRIC, 14}};
-    meter_reading_t readings[1] = {{.status = "timeout"}};
+    meter_reading_t readings[1] = {{.status = METER_STATUS_TIMEOUT}};
     uint8_t found[2] = {11, 30};
     uint8_t missing[1] = {14};
     telemetry_heartbeat_t heartbeat = {.device_id = "D", .building = "B", .firmware = "1.0", .new_meter = "none",

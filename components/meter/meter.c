@@ -14,6 +14,40 @@ const char *meter_type_name(unsigned type)
     }
 }
 
+const char *meter_status_name(meter_status_t status)
+{
+    switch (status) {
+    case METER_STATUS_PENDING:
+        return "pending";
+    case METER_STATUS_OK:
+        return "ok";
+    case METER_STATUS_SIMULATED:
+        return "simulated";
+    case METER_STATUS_TIMEOUT:
+        return "timeout";
+    case METER_STATUS_INVALID_RESPONSE:
+        return "invalid_response";
+    case METER_STATUS_REJECTED:
+        return "rejected";
+    case METER_STATUS_ERROR:
+        return "error";
+    case METER_STATUS_UNSUPPORTED:
+        return "unsupported";
+    default:
+        return "unknown";
+    }
+}
+
+bool meter_status_answered(meter_status_t status)
+{
+    return status == METER_STATUS_OK || status == METER_STATUS_SIMULATED;
+}
+
+bool meter_status_failed(meter_status_t status)
+{
+    return !meter_status_answered(status) && status != METER_STATUS_PENDING && status != METER_STATUS_UNSUPPORTED;
+}
+
 bool meter_type_parse(const char *name, meter_type_t *type)
 {
     if (name == NULL || type == NULL) {

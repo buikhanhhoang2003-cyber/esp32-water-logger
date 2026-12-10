@@ -7,26 +7,11 @@
 #include "cJSON.h"
 #include "meter.h"
 
+/* JSON documents the logger sends: records, heartbeats and the pieces command replies reuse.
+ * Pure encoding, no I/O, so it also builds and runs on a PC (firmware/test_host.c). */
+
 /* "2026-10-10T04:44:10Z" plus the terminating NUL. */
 #define TELEMETRY_TS_LEN 21
-
-typedef struct {
-    bool valid;
-    double value;
-} measurement_t;
-
-/* Last reading of one meter. Electric meters fill voltage_v..energy_kwh, water meters
- * total_m3 and flow_m3h. */
-typedef struct {
-    const char *status;   /* "ok", "timeout", ..., "unsupported" (no profile for this type yet) */
-    const char *event;    /* "assigned": a new meter took this address during this cycle; else NULL */
-    measurement_t voltage_v;
-    measurement_t current_a;
-    measurement_t power_w;
-    measurement_t energy_kwh;
-    measurement_t total_m3;
-    measurement_t flow_m3h;
-} meter_reading_t;
 
 /* Identifies one record; the server drops duplicates by (device_id, seq). */
 typedef struct {
@@ -63,8 +48,6 @@ typedef struct {
 } telemetry_heartbeat_t;
 
 void telemetry_format_time(int64_t epoch_s, char out[TELEMETRY_TS_LEN]);
-/* Adds `key`: [addresses...] to object; false when out of memory. */
-bool telemetry_add_addresses(cJSON *object, const char *key, const uint8_t addresses[], size_t count);
 
 /* Callers release every returned string with telemetry_free(). NULL on error or when larger
  * than max_bytes.
@@ -73,18 +56,23 @@ bool telemetry_add_addresses(cJSON *object, const char *key, const uint8_t addre
  *          "meters":[{"type":"electric","addr":11,"status":"ok","voltage_v":..,"current_a":..,
  *                     "power_w":..,"energy_kwh":..},
  *                    {"type":"water","addr":51,"status":"unsupported","total_m3":null,"flow_m3h":null}]} */
-char *telemetry_serialize(const telemetry_meta_t *meta, const meter_t meters[],
-                          const meter_reading_t readings[], size_t count, size_t max_bytes);
+char *telemetry_record(const telemetry_meta_t *meta, const meter_t meters[], const meter_reading_t readings[],
+                       size_t count, size_t max_bytes);
 char *telemetry_heartbeat(const telemetry_heartbeat_t *heartbeat, const meter_t meters[],
                           const meter_reading_t readings[], size_t count, size_t max_bytes);
-
-/* The "meters" array of a record, for command responses. NULL when out of memory. */
-cJSON *telemetry_meters_json(const meter_t meters[], const meter_reading_t readings[], size_t count);
-
 /* A record queued before the clock was set carries "ts": null. If it was made during the
  * current boot, its measurement time follows from its uptime: returns the record with "ts"
  * filled in, or NULL when nothing can or needs to be changed. */
 char *telemetry_fill_ts(const char *record, uint32_t boot, int64_t uptime_now_s, int64_t now_epoch_s,
                         size_t max_bytes);
-
 void telemetry_free(char *payload);
+
+/* Building blocks for command replies; NULL / false when out of memory. */
+/* The "meters" array of a record: readings with values. */
+cJSON *telemetry_readings_json(const meter_t meters[], const meter_reading_t readings[], size_t count);
+/* The meter list without readings: [{"type":"electric","addr":11}, ...]. */
+cJSON *telemetry_meter_list_json(const meter_t meters[], size_t count);
+/* Adds `key`: [addresses...] to object. */
+bool telemetry_add_addresses(cJSON *object, const char *key, const uint8_t addresses[], size_t count);
+/* Adds `key`: value, or `key`: null when value is NULL. */
+bool telemetry_add_string_or_null(cJSON *object, const char *key, const char *value);

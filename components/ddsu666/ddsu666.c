@@ -38,19 +38,19 @@ static measurement_t measurement(float raw, double scale, int decimals)
     return result;
 }
 
-static const char *status_of(esp_err_t err)
+static meter_status_t status_of(esp_err_t err)
 {
     switch (err) {
     case ESP_OK:
-        return "ok";
+        return METER_STATUS_OK;
     case ESP_ERR_TIMEOUT:
-        return "timeout";
+        return METER_STATUS_TIMEOUT;
     case ESP_ERR_INVALID_RESPONSE:
-        return "invalid_response";
+        return METER_STATUS_INVALID_RESPONSE;
     case ESP_ERR_NOT_SUPPORTED:
-        return "rejected";
+        return METER_STATUS_REJECTED;
     default:
-        return "error";
+        return METER_STATUS_ERROR;
     }
 }
 

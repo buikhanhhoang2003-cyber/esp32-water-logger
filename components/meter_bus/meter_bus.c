@@ -163,9 +163,8 @@ int meter_bus_handle_new(const meter_t meters[], meter_reading_t readings[], siz
 
     count = count < METER_MAX_COUNT ? count : METER_MAX_COUNT;
     for (size_t index = 0; index < count; ++index) {
-        const char *status = readings[index].status;
         /* Only electric meters can be replaced: there is no water meter profile yet. */
-        bool silent = meters[index].type == METER_ELECTRIC && status != NULL && strcmp(status, "timeout") == 0;
+        bool silent = meters[index].type == METER_ELECTRIC && readings[index].status == METER_STATUS_TIMEOUT;
 
         if (!silent) {
             silent_cycles[index] = 0;
@@ -237,8 +236,9 @@ int meter_bus_handle_new(const meter_t meters[], meter_reading_t readings[], siz
     new_state = METER_BUS_NEW_NONE;
     new_reason = NULL;
     ddsu666_read(address, CONFIG_LOGGER_RETRIES, &readings[target]);
-    readings[target].event = "assigned";
-    ESP_LOGW(TAG, "Address %u now reads the new meter (status %s)", address, readings[target].status);
+    readings[target].assigned = true;
+    ESP_LOGW(TAG, "Address %u now reads the new meter (status %s)", address,
+             meter_status_name(readings[target].status));
     return target;
 }
 

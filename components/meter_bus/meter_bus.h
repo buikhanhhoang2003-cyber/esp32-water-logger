@@ -5,7 +5,6 @@
 #include <stdint.h>
 
 #include "meter.h"
-#include "telemetry.h"
 
 /* Upkeep of the RS485 bus beyond reading the configured meters: checking which configured
  * addresses answer, and giving a new meter (factory address 1) the address of the electric meter
