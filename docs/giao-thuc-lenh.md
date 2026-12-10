@@ -98,3 +98,17 @@ Bảng phân vùng có hai phân vùng ứng dụng 1.5 MB (`ota_0`, `ota_1`) v�
 vào phân vùng không chạy, so SHA-256, rồi khởi động vào bản mới. Bản mới phải kết nối broker (nếu có cấu
 hình) và đọc xong một chu kỳ trong 300 s, nếu không board quay lại bản cũ. Server HTTPS tự ký: đặt chứng
 chỉ vào `components/ota_update/server_cert.pem` rồi build; không có file đó thì chỉ tin CA công cộng.
+
+**Trong lúc tải bản mới, board ưu tiên việc tải:**
+
+- Không gửi gì lên broker: không `readings`, `heartbeat`, `config`; không chạy lệnh nào (USB hay MQTT) —
+  lệnh chờ trong hàng đợi (tối đa 8), chạy sau nếu tải lỗi, mất nếu tải xong (board khởi động lại).
+  Kết nối MQTT vẫn giữ (chỉ có ping) để báo kết quả.
+- Vẫn đọc đồng hồ và cất bản ghi vào hàng đợi: không mất số liệu, gửi bù sau đó (bằng bản mới nếu tải xong).
+- Tắt tiết kiệm điện Wi-Fi cho nhanh.
+- Đứt giữa chừng thì sau 3 s tải tiếp từ byte đã ghi (`Range: bytes=N-`; server không hỗ trợ thì tải lại
+  từ đầu). Bỏ cuộc sau 5 lần liền không thêm được byte nào hoặc 30 lần tổng, báo `failed` với `error`
+  kèm số lần thử, ví dụ `download interrupted (5 tries)`. Lỗi không thử lại: HTTP 404/403, file quá lớn,
+  ghi flash lỗi, SHA-256 sai, file trên server bị đổi giữa chừng.
+- Kết thúc: một tin trên `resp/<id>` `{"id":…,"cmd":"ota","event":"done"|"failed",…}`. Server/app không
+  nên gửi lệnh (kể cả `info`) cho board đang tải; board im lặng là bình thường.

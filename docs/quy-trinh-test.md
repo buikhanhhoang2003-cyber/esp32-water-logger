@@ -165,13 +165,15 @@ File: `firmware\build\water_logger.bin`.
 | Mã | Làm | Đạt khi |
 |---|---|---|
 | G0 | Chọn file `.bin` cũ hơn hoặc bằng bản board đang chạy → Cập nhật | Dòng *Phiên bản* báo `bằng` / `CŨ HƠN`; app hỏi lại trước khi gửi lệnh. Bấm No |
-| G1 | Board cùng mạng LAN với máy tính. Tab *Cập nhật firmware*, chọn file mới, nguồn **Từ máy này** → **Cập nhật board đang chọn** (cho phép qua Windows Firewall nếu hỏi) | Dòng *Phiên bản* báo `file V01.00.01 — board đang chạy V01.00.00 (mới hơn)`. Tiến độ tăng tới 100 %, báo `done`; board khởi động lại. *Tổng quan*: firmware `V01.00.01`, partition chuyển `ota_0` → `ota_1`. Log có `New firmware confirmed: no rollback` sau khi kết nối broker và xong một chu kỳ |
+| G1 | Board cùng mạng LAN với máy tính. Tab *Cập nhật firmware*, chọn file mới, nguồn **Từ máy này** → **Cập nhật board đang chọn** (cho phép qua Windows Firewall nếu hỏi) | Dòng *Phiên bản* báo `file V01.00.01 — board đang chạy V01.00.00 (mới hơn)`. Thanh tiến độ chạy liên tục (board im lặng khi tải), rồi báo `done`; board khởi động lại. *Tổng quan*: firmware `V01.00.01`, partition chuyển `ota_0` → `ota_1`. Log có `New firmware confirmed: no rollback` sau khi kết nối broker và xong một chu kỳ |
 | G2 | Kiểm cấu hình sau G1 | Wi-Fi, broker, tòa/trạm, danh sách đồng hồ giữ nguyên; `seq` tiếp tục |
 | G3 | Gửi lệnh OTA với SHA-256 sai (sửa một ký tự): dùng *Từ server* với URL đúng hoặc `mosquitto_pub` | Báo `failed`, lỗi SHA-256 không khớp; board **không** khởi động lại, vẫn chạy bản cũ |
 | G4 | URL không tồn tại (`http://192.168.x.x:1/none.bin`) | Báo `failed`, không tới được server; board vẫn chạy |
 | G5 | File không phải firmware (ví dụ một file .txt đổi tên .bin) | App hoặc board từ chối; board vẫn chạy |
 | G6 | **Thử rollback:** OTA một bản mới; ngay khi board báo `done` và bắt đầu khởi động lại, tắt router Wi-Fi | Bản mới chạy nhưng không tới được broker. Sau 300 s log `New firmware not confirmed within 300 s: returning to the previous one`, board khởi động lại vào phân vùng cũ (partition đổi lại). Bật router: board online với bản cũ |
 | G7 | Rút nguồn giữa lúc đang tải (khoảng 50 %) | Cắm lại: board chạy bản cũ bình thường; OTA lại thì thành công |
+| G7b | Trong lúc tải: theo dõi `mosquitto_sub -t 'water-logger/#' -v` | Board không gửi `readings`/`heartbeat`/`config` cho tới tin `ota` `done`/`failed`; sau đó `seq` liền mạch (bản ghi trong lúc tải được gửi bù) |
+| G7c | Ngắt Wi-Fi của router khoảng 10 s giữa lúc tải | Log `... trying again in 3 s`, rồi `Continuing the download from byte N`; kết quả `done` |
 | G8 | (Board ở xa) `dev.bat version patch`, `dev.bat build`, `dev.bat fw-upload -SshHost Waterlogger`; app: chọn file, *Từ server*, dán URL (hoặc `http://103.56.160.173/firmware/`) → **Cập nhật board đang chọn**, rồi thử **Cập nhật mọi board online (MQTT)** | `fw-upload` kết thúc bằng `Xong` và URL; board báo `done` và chạy bản mới |
 | G9 | Trong app nhập URL tới file chưa có trên server (ví dụ đổi phiên bản trong URL) | App dừng trước khi gửi lệnh: `server trả HTTP 404` |
 
