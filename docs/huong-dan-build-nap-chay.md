@@ -61,11 +61,11 @@ Log khi chạy đúng:
 
 ```
 I (...) LOGGER: Starting ESP32_A1B2C3 firmware ... from partition ota_0
-I (...) LOGGER: Building=building_1 poll=10000 ms Wi-Fi="HuyWifi" broker="mqtt://103.56.160.173:1883"
-I (...) LOGGER: Meter list: 2 meter(s)
-I (...) LOGGER:   electric meter at address 11
-I (...) LOGGER:   water meter at address 51
-I (...) MQTT: Wi-Fi connected
+I (...) SETTINGS: Building=building_1 station=T1-01 poll=10000 ms Wi-Fi="HuyWifi" broker="mqtt://103.56.160.173:1883"
+I (...) METERS: Meter list: 2 meter(s)
+I (...) METERS:   electric meter at address 11
+I (...) METERS:   water meter at address 51
+I (...) WIFI: Connected
 I (...) MQTT: Connected as ESP32_A1B2C3
 I (...) LOGGER: Cycle duration=... ms; meters=2 ok=1 failed=0; records sent=1 pending=0
 ```

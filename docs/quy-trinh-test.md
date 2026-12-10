@@ -58,7 +58,7 @@ Lần đầu nạp firmware này bắt buộc qua USB vì bảng phân vùng tha
 | C2.2 | Nhập mật khẩu Wi-Fi 7 ký tự → **Lưu xuống board** | Bị từ chối, báo mật khẩu phải 8–63 ký tự. Cấu hình không đổi |
 | C2.3 | Broker URI `http://103.56.160.173:1883` → Lưu | Bị từ chối: URI phải bắt đầu `mqtt://` hoặc `mqtts://` |
 | C2.4 | Chu kỳ đọc 1000 ms → Lưu | Bị từ chối (giới hạn 2000–3600000) |
-| C2.5 | Nhập đúng: Wi-Fi + mật khẩu, `mqtt://103.56.160.173:1883`, user `esp32` + mật khẩu, Mã tòa `building_1`, Mã trạm `T1-01`, chu kỳ 10000 → Lưu, đồng ý khởi động lại | App báo đã lưu, board khởi động lại. Log có `Building=building_1 ... Wi-Fi="..." broker="mqtt://103.56.160.173:1883"`, rồi `Wi-Fi connected`, `Connected as ESP32_XXXXXX`. LED NETWORK nháy chậm → nháy nhanh → sáng đứng |
+| C2.5 | Nhập đúng: Wi-Fi + mật khẩu, `mqtt://103.56.160.173:1883`, user `esp32` + mật khẩu, Mã tòa `building_1`, Mã trạm `T1-01`, chu kỳ 10000 → Lưu, đồng ý khởi động lại | App báo đã lưu, board khởi động lại. Log có `Building=building_1 ... Wi-Fi="..." broker="mqtt://103.56.160.173:1883"`, rồi `WIFI: Connected`, `MQTT: Connected as ESP32_XXXXXX`. LED NETWORK nháy chậm → nháy nhanh → sáng đứng |
 | C2.6 | Kết nối lại app → **Đọc từ board** | Các ô hiện đúng giá trị vừa lưu. Ô mật khẩu **trống** (board không gửi mật khẩu ra), có ghi chú đã đặt mật khẩu |
 | C2.7 | Tìm trong tab *Log* và log `dev.bat monitor` chữ mật khẩu Wi-Fi/MQTT vừa nhập | Không thấy ở đâu |
 | C2.8 | Đổi chỉ Mã trạm thành `T1-02`, để trống ô mật khẩu → Lưu | Board không đòi khởi động lại; vẫn kết nối Wi-Fi/broker (mật khẩu cũ được giữ). Đầu tab hiện `building_1 / T1-02` |
