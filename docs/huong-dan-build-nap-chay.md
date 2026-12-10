@@ -76,7 +76,7 @@ I (...) LOGGER: Cycle duration=... ms; meters=2 ok=1 failed=0; records sent=1 pe
 
 1. Mở một cửa sổ, chạy `dev.bat broker`. Ghi lại dòng có `(Wi-Fi)`, ví dụ `mqtt://172.16.50.146:1883`.
 2. `dev.bat shm`, cắm board qua USB, tab *Cấu hình*: đặt *Broker URI* bằng dòng đó, Wi-Fi cùng mạng, lưu và khởi động lại board.
-3. Cửa sổ broker hiện `KẾT NỐI`, rồi cứ 10 giây một dòng `NHẬN water-logger/readings`, ví dụ:
+3. Cửa sổ broker hiện `KẾT NỐI`, rồi cứ 10 giây một dòng `NHẬN water-logger/readings/<device_id>`, ví dụ:
 
 ```json
 {"device_id":"ESP32_A1B2C3","building":"building_1","seq":12,"boot":3,"uptime_s":130,"ts":"2026-12-09T03:00:00Z",

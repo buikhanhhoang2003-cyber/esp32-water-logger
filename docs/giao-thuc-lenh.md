@@ -5,22 +5,24 @@ cấu hình lưu trên board và lệnh qua USB/MQTT.
 
 ## Topic MQTT
 
-`<id>` là mã thiết bị (`ESP32_XXXXXX` theo MAC), cũng là MQTT client ID của board.
+`<id>` là mã thiết bị (`ESP32_XXXXXX` theo MAC), cũng là MQTT client ID của board. Mọi topic đều có dạng
+`water-logger/<loại>/<id>` (`+/+/<id>`): đăng ký `+/+/ESP32_A1B2C3` để thấy mọi thứ của một board,
+`water-logger/readings/+` để nhận bản ghi của mọi board.
 
 | Topic | Hướng | Nội dung |
 |---|---|---|
-| `water-logger/readings` | board → | Bản ghi mỗi chu kỳ đọc (QoS 1, gửi lại khi mất mạng) |
-| `water-logger/heartbeat` | board → | Trạng thái board mỗi 60 s |
+| `water-logger/readings/<id>` | board → | Bản ghi mỗi chu kỳ đọc (QoS 1, gửi lại khi mất mạng) |
+| `water-logger/heartbeat/<id>` | board → | Trạng thái board mỗi 60 s |
 | `water-logger/status/<id>` | board → | `{"online":true}` khi kết nối, `{"online":false}` khi mất (last will), retained |
 | `water-logger/config/<id>` | board → | Cấu hình hiện tại (không có mật khẩu), retained, gửi lại sau mỗi thay đổi |
 | `water-logger/cmd/<id>` | → board | Lệnh JSON (chỉ tài khoản `admin` được gửi) |
 | `water-logger/resp/<id>` | board → | Trả lời lệnh, cùng `id` với lệnh |
 
-Quyền trên broker (`setup-broker.sh`): tài khoản ESP32 chỉ gửi được bản ghi/heartbeat và các topic
-`status|resp|config/<client id của chính nó>`, chỉ đọc được `cmd/<client id của chính nó>`;
+Quyền trên broker (`setup-broker.sh`): tài khoản ESP32 chỉ gửi được các topic
+`readings|heartbeat|status|resp|config/<client id của chính nó>`, chỉ đọc được `cmd/<client id của chính nó>`;
 `backend` đọc mọi thứ; `admin` đọc mọi thứ và gửi lệnh.
 
-## Bản ghi (`water-logger/readings`)
+## Bản ghi (`water-logger/readings/<id>`)
 
 ```json
 {"device_id":"ESP32_A1B2C3","building":"building_1","station":"T1-01","seq":1234,"boot":7,"uptime_s":3605,

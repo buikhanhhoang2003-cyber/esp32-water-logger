@@ -6,7 +6,7 @@
 import mqtt from 'mqtt'
 
 const url = process.argv[2] || 'mqtt://127.0.0.1:1883'
-const topic = 'water-logger/readings'
+const topic = 'water-logger/readings/local-test'
 const payload = JSON.stringify({
   building_1: {
     room_1: {

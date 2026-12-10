@@ -40,7 +40,7 @@ cd tools\local-broker
 node test.mjs mqtt://172.16.50.146:1883
 ```
 
-Kết quả đúng: `OK: broker ... nhận và chuyển tiếp bản tin 184 byte trên "water-logger/readings" (QoS 1).`
+Kết quả đúng: `OK: broker ... nhận và chuyển tiếp bản tin 184 byte trên "water-logger/readings/local-test" (QoS 1).`
 
 ## Trỏ firmware logger vào broker
 
@@ -50,7 +50,7 @@ Kết quả đúng: `OK: broker ... nhận và chuyển tiếp bản tin 184 byt
 |---|---|
 | Wi-Fi SSID / password | cùng mạng Wi-Fi với máy tính (ESP32 chỉ dùng 2.4 GHz) |
 | MQTT broker URI | `mqtt://<IP Wi-Fi của máy>:1883`, ví dụ `mqtt://172.16.50.146:1883` |
-| MQTT telemetry topic | `water-logger/readings` (mặc định) |
+| MQTT telemetry topic prefix | `water-logger/readings` (mặc định; board gửi lên `water-logger/readings/<device_id>`) |
 | MQTT username / password | để trống, hoặc đúng `MQTT_USER` / `MQTT_PASS` đã đặt |
 
 Dùng `mqtt://`, không dùng `mqtts://`: broker này không bật TLS.

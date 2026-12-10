@@ -115,7 +115,7 @@ Danh sách: điện 11, điện 12, nước 51. Đấu đồng hồ 11 và 12 v�
 | Mã | Làm | Đạt khi |
 |---|---|---|
 | D1 | `dev.bat broker-deploy -SshHost iot@103.56.160.173 -SshPort 24700` (nhập mật khẩu SSH khi được hỏi) | Kết thúc bằng `OK: đăng nhập, phân quyền topic và lưu dữ liệu đều hoạt động`. Có file `/etc/logsigt/admin.env` |
-| D2 | Trên server: `mosquitto_sub -u admin -P '<admin>' -t 'water-logger/#' -v` | Thấy `status`, `config`, `readings`, `heartbeat` của board |
+| D2 | Trên server: `mosquitto_sub -u admin -P '<admin>' -t 'water-logger/#' -v` | Thấy `status`, `config`, `readings`, `heartbeat` của board, topic nào cũng dạng `water-logger/<loại>/ESP32_XXXXXX` |
 | D3 | Dùng tài khoản `esp32` gửi lệnh: `mosquitto_pub -u esp32 -P '<esp32>' -t water-logger/cmd/ESP32_XXXXXX -m '{"id":1,"cmd":"restart"}'` | Board **không** khởi động lại (broker chặn) |
 | D4 | Dùng `esp32` gửi giả board khác: `mosquitto_pub -u esp32 -P '<esp32>' -i ESP32_XXXXXX -t water-logger/config/ESP32_KHAC -m x` | Không có tin nào trên `water-logger/config/ESP32_KHAC` ở D2 |
 | D5 | Dùng tài khoản sai mật khẩu kết nối broker | Bị từ chối |
