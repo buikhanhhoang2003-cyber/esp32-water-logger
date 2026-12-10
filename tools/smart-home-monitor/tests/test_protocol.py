@@ -69,8 +69,16 @@ class TopicNames(unittest.TestCase):
         self.assertEqual(topics.command("ESP32_ABC"), "water-logger/cmd/ESP32_ABC")
         self.assertEqual(topics.classify("water-logger/resp/ESP32_ABC"), ("resp", "ESP32_ABC"))
         self.assertEqual(topics.classify("water-logger/status/ESP32_ABC"), ("status", "ESP32_ABC"))
-        self.assertEqual(topics.classify("water-logger/heartbeat"), ("heartbeat", None))
-        self.assertEqual(topics.classify("other/heartbeat"), ("other", None))
+        self.assertEqual(topics.classify("water-logger/heartbeat/ESP32_ABC"), ("heartbeat", "ESP32_ABC"))
+        self.assertEqual(topics.classify("water-logger/readings/ESP32_ABC"), ("readings", "ESP32_ABC"))
+        self.assertEqual(topics.classify("water-logger/heartbeat"), ("other", None))
+        self.assertEqual(topics.classify("other/heartbeat/ESP32_ABC"), ("other", None))
+
+    def test_every_topic_is_kind_then_device(self):
+        topics = protocol.Topics()
+        self.assertEqual(sorted(topics.subscriptions),
+                         sorted(f"water-logger/{kind}/+" for kind in
+                                ("readings", "heartbeat", "status", "config", "resp")))
 
 
 class VersionTest(unittest.TestCase):

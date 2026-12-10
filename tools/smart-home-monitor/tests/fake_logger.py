@@ -169,7 +169,7 @@ class FakeLogger:
                       "uptime_s": int(time.time() - self.started),
                       "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "meters": self.readings()}
             self.seq += 1
-            self.client.publish(f"{PREFIX}/readings", json.dumps(record), qos=1)
+            self.client.publish(f"{PREFIX}/readings/{self.device_id}", json.dumps(record), qos=1)
 
     def start(self, host: str, port: int, user: str, password: str) -> None:
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.device_id)

@@ -162,9 +162,10 @@ def check_meter_list(meters: list[dict]) -> str | None:
 
 @dataclass(frozen=True)
 class Topics:
-    """MQTT topics of the firmware's default Kconfig values."""
+    """MQTT topics of the firmware's default Kconfig values: every one is <prefix>/<kind>/<device id>."""
 
     prefix: str = "water-logger"
+    KINDS = ("readings", "heartbeat", "status", "config", "resp", "cmd")
 
     def command(self, device_id: str) -> str:
         return f"{self.prefix}/cmd/{device_id}"
@@ -174,20 +175,17 @@ class Topics:
 
     @property
     def subscriptions(self) -> list[str]:
-        return [f"{self.prefix}/status/+", f"{self.prefix}/config/+", f"{self.prefix}/resp/+",
-                f"{self.prefix}/heartbeat", f"{self.prefix}/readings"]
+        return [f"{self.prefix}/{kind}/+" for kind in self.KINDS if kind != "cmd"]
 
     def classify(self, topic: str) -> tuple[str, str | None]:
-        """("status"|"config"|"resp", device_id), ("heartbeat"|"readings", None) or ("other", None)."""
+        """(kind, device_id) for a topic of KINDS, else ("other", None)."""
         parts = topic.split("/")
         base = self.prefix.split("/")
         if parts[:len(base)] != base:
             return "other", None
         rest = parts[len(base):]
-        if len(rest) == 2 and rest[0] in ("status", "config", "resp", "cmd"):
+        if len(rest) == 2 and rest[0] in self.KINDS and rest[1]:
             return rest[0], rest[1]
-        if len(rest) == 1 and rest[0] in ("heartbeat", "readings"):
-            return rest[0], None
         return "other", None
 
 

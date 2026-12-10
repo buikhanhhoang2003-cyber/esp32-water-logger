@@ -209,5 +209,5 @@ class MqttLink(QObject):
             if document is None:  # retained message cleared
                 return
             self.device_update.emit(device_id, kind, document)
-        elif kind in ("heartbeat", "readings") and isinstance(document, dict) and document.get("device_id"):
-            self.device_update.emit(str(document["device_id"]), kind, document)
+        elif kind in ("heartbeat", "readings") and device_id and isinstance(document, dict):
+            self.device_update.emit(device_id, kind, document)
