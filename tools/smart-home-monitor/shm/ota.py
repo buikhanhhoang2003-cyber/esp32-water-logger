@@ -98,6 +98,17 @@ def local_ip_towards(address: str | None) -> str:
         probe.close()
 
 
+def parse_range(header: str | None, size: int) -> int | None:
+    """First byte of "bytes=N-" when N is inside the file, else None (send the whole file)."""
+    if not header or not header.startswith("bytes=") or not header.endswith("-"):
+        return None
+    try:
+        start = int(header[len("bytes="):-1])
+    except ValueError:
+        return None
+    return start if 0 <= start < size else None
+
+
 class FileServer:
     """Serves one file at http://<this PC>:<port>/<file name> until stopped."""
 
@@ -129,11 +140,18 @@ class FileServer:
                 except OSError:
                     self.send_error(500)
                     return
-                self.send_response(200)
+                # "Range: bytes=N-": the board continues a broken download from byte N.
+                start = parse_range(self.headers.get("Range"), len(data))
+                if start is None:
+                    self.send_response(200)
+                    start = 0
+                else:
+                    self.send_response(206)
+                    self.send_header("Content-Range", f"bytes {start}-{len(data) - 1}/{len(data)}")
                 self.send_header("Content-Type", "application/octet-stream")
-                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Content-Length", str(len(data) - start))
                 self.end_headers()
-                self.wfile.write(data)
+                self.wfile.write(data[start:])
 
             def log_message(self, *args):
                 pass

@@ -24,6 +24,7 @@ PREFIX = "water-logger"
 class FakeLogger:
     def __init__(self, device_id: str):
         self.device_id = device_id
+        self.updating = False   # like the firmware: silent while an update downloads
         self.config = {"building": "building_1", "station": "", "poll_ms": 10000, "auto_assign": True}
         self.meters = [{"type": "electric", "addr": 11}, {"type": "electric", "addr": 12},
                        {"type": "water", "addr": 51}]
@@ -124,6 +125,7 @@ class FakeLogger:
         import urllib.request
 
         report = {"id": request_id, "cmd": "ota"}
+        self.updating = True
         try:
             data = urllib.request.urlopen(url, timeout=20).read()
             if hashlib.sha256(data).hexdigest() != sha.lower():
@@ -134,6 +136,7 @@ class FakeLogger:
                 print(f"downloaded {len(data)} bytes, SHA-256 ok")
         except Exception as exc:
             report.update(event="failed", ok=False, error=f"cannot reach the server: {exc}")
+        self.updating = False
         self.client.publish(f"{PREFIX}/resp/{self.device_id}", json.dumps(report), qos=1)
 
     # ---------------------------------------------------------------- MQTT
@@ -153,6 +156,9 @@ class FakeLogger:
         print(f"{self.device_id} online")
 
     def on_message(self, client, userdata, message):
+        if self.updating:
+            print(f"<< {message.payload.decode(errors='replace')}  (updating: not run)")
+            return
         try:
             request = json.loads(message.payload)
         except ValueError:
@@ -169,6 +175,8 @@ class FakeLogger:
                       "uptime_s": int(time.time() - self.started),
                       "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "meters": self.readings()}
             self.seq += 1
+            if self.updating:
+                continue
             self.client.publish(f"{PREFIX}/readings/{self.device_id}", json.dumps(record), qos=1)
 
     def start(self, host: str, port: int, user: str, password: str) -> None:

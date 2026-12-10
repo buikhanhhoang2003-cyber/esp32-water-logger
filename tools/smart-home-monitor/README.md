@@ -57,7 +57,8 @@ vào file `.bin`. Quy trình ra một bản mới:
 2. `dev.bat build` → file `firmware\build\water_logger.bin`. Build dừng nếu `version.txt` sai dạng.
 3. App, tab **Cập nhật firmware**: chọn file. Dòng *Phiên bản* hiện bản trong file và bản board đang chạy
    (`mới hơn` / `bằng` / `CŨ HƠN`); app hỏi lại nếu file không mới hơn.
-4. Chọn nguồn tải (dưới đây) rồi bấm cập nhật. Xong, tab *Tổng quan* hiện phiên bản mới.
+4. Chọn nguồn tải (dưới đây) rồi bấm cập nhật. Trong lúc tải, board không gửi dữ liệu và không nhận lệnh
+   (ưu tiên OTA); app chỉ chờ tin kết quả. Xong, tab *Tổng quan* hiện phiên bản mới.
 
 - **Từ máy này**: app tự phục vụ file qua HTTP, board cùng mạng LAN tải về. Lần đầu Windows Firewall có
   thể hỏi, cho phép mạng Private.

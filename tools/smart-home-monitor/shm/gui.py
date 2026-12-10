@@ -20,6 +20,8 @@ from .client import DeviceClient
 from .links import MqttLink, UsbLink, list_serial_ports
 
 APP_NAME = "Smart Home Monitor"
+# Longest an update may keep a board silent before the app asks it again.
+OTA_SILENCE_S = 600
 TYPE_LABELS = {"electric": "Điện", "water": "Nước"}
 STATUS_LABELS = {
     "ok": "OK", "simulated": "Giả lập", "timeout": "Không trả lời", "invalid_response": "Phản hồi lỗi",
@@ -123,8 +125,11 @@ class MainWindow(QMainWindow):
         self.auto_timer.setInterval(5000)
         self.auto_timer.timeout.connect(self._auto_refresh)
         self.file_server = ota.FileServer()
+        # While a board downloads an update it answers nothing: the app only waits for the
+        # {"cmd":"ota","event":...} report, then watches the restart with info.
+        self.ota_busy: dict[str, float] = {}   # device downloading ("usb" over USB) -> since (monotonic)
         self.ota_watch = QTimer(self)
-        self.ota_watch.setInterval(2000)
+        self.ota_watch.setInterval(3000)
         self.ota_watch.timeout.connect(self.refresh_info)
 
         splitter = QSplitter()
@@ -686,12 +691,22 @@ class MainWindow(QMainWindow):
         self.refresh_readings()
 
     def _auto_refresh(self) -> None:
-        if not self.client.has_target:
+        if not self.client.has_target or self._target_updating():
             return
         self.refresh_info()
         self.refresh_readings()
 
+    def _target_updating(self) -> bool:
+        target = "usb" if self.client.mode == "usb" else self.client.device_id
+        since = self.ota_busy.get(target)
+        if since is not None and time.monotonic() - since > OTA_SILENCE_S:
+            del self.ota_busy[target]   # no report: the board probably lost power; ask again
+            since = None
+        return since is not None
+
     def refresh_info(self) -> None:
+        if self._target_updating():
+            return
         self.client.call("info", self._on_info)
 
     def _on_info(self, reply: dict) -> None:
@@ -864,11 +879,16 @@ class MainWindow(QMainWindow):
         if message.get("cmd") != "ota":
             return
         device = message.get("_device") or "board"
+        self.ota_busy.pop(message.get("_device") or "usb", None)
+        self.ota_progress.setRange(0, 100)
         if message.get("event") == "done":
             self.ota_progress.setValue(100)
             self.ota_status.setText(f"{device}: đã ghi xong firmware mới, board đang khởi động lại vào bản mới…")
             self._status(f"{device}: cập nhật xong, đang khởi động lại")
+            # Ask again once it had time to restart: shows the new version and its confirmation.
+            QTimer.singleShot(15000, self.ota_watch.start)
         else:
+            self.ota_progress.setValue(0)
             self.ota_status.setText(f"{device}: cập nhật lỗi: {message.get('error')}")
             self._status(f"{device}: cập nhật lỗi: {message.get('error')}", error=True)
 
@@ -961,10 +981,15 @@ class MainWindow(QMainWindow):
             return
         self.ota_progress.setValue(0)
         self.ota_status.setText(f"Đã gửi lệnh, board tải từ {url}")
+        target = "usb" if self.client.mode == "usb" else self.client.device_id
 
         def started(reply: dict) -> None:
             if self._check(reply, "Cập nhật firmware"):
-                self.ota_watch.start()
+                self.ota_busy[target] = time.monotonic()
+                self.ota_watch.stop()
+                self.ota_progress.setRange(0, 0)   # busy: the board reports nothing until the end
+                self.ota_status.setText("Board đang tải firmware. Trong lúc này board không gửi dữ liệu và không "
+                                        "nhận lệnh; app chờ kết quả (thường 1–3 phút).")
             else:
                 self.ota_status.setText(f"Không bắt đầu được: {protocol.describe_error(reply)}")
 
@@ -995,10 +1020,15 @@ class MainWindow(QMainWindow):
                                 f"{', '.join(online)}{skipped}\n\nCác board tải: {url}") != QMessageBox.Yes:
             return
         self.ota_status.setText(f"Đã gửi lệnh tới {len(online)} board; kết quả từng board hiện ở Log.")
+        def started(reply: dict, device: str) -> None:
+            if reply.get("ok"):
+                self.ota_busy[device] = time.monotonic()
+                self._append_log(f"{device}: bắt đầu tải (board im lặng tới khi xong)")
+            else:
+                self._append_log(f"{device}: lỗi: {protocol.describe_error(reply)}")
+
         for device in online:
-            self.client.call("ota", lambda reply, d=device: self._append_log(
-                f"{d}: {'bắt đầu tải' if reply.get('ok') else 'lỗi: ' + protocol.describe_error(reply)}"),
-                device_id=device, url=url, sha256=sha)
+            self.client.call("ota", lambda reply, d=device: started(reply, d), device_id=device, url=url, sha256=sha)
 
     def _scan_wifi(self) -> None:
         self.wifi_scan_button.setEnabled(False)

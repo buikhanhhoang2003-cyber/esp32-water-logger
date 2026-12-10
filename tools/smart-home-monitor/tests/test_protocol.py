@@ -114,5 +114,41 @@ class FirmwareUrlTest(unittest.TestCase):
             os.unlink(file.name)
 
 
+class FileServerRangeTest(unittest.TestCase):
+    """The board continues a broken download with "Range: bytes=N-"."""
+
+    def test_parse_range(self):
+        from shm import ota
+
+        self.assertEqual(ota.parse_range("bytes=100-", 1000), 100)
+        self.assertIsNone(ota.parse_range(None, 1000))
+        self.assertIsNone(ota.parse_range("bytes=1000-", 1000))
+        self.assertIsNone(ota.parse_range("bytes=0-99", 1000))
+        self.assertIsNone(ota.parse_range("bytes=x-", 1000))
+
+    def test_serves_rest_of_file(self):
+        import tempfile
+        import urllib.request
+        from shm import ota
+
+        data = bytes(range(256)) * 40
+        with tempfile.NamedTemporaryFile(suffix=".bin", delete=False) as file:
+            file.write(data)
+        server = ota.FileServer()
+        try:
+            route = server.start(file.name, 0)
+            url = f"http://127.0.0.1:{server.port}{route}"
+            with urllib.request.urlopen(url, timeout=5) as response:
+                self.assertEqual((response.status, response.read()), (200, data))
+            request = urllib.request.Request(url, headers={"Range": "bytes=5000-"})
+            with urllib.request.urlopen(request, timeout=5) as response:
+                self.assertEqual(response.status, 206)
+                self.assertEqual(response.headers["Content-Range"], f"bytes 5000-{len(data) - 1}/{len(data)}")
+                self.assertEqual(response.read(), data[5000:])
+        finally:
+            server.stop()
+            os.unlink(file.name)
+
+
 if __name__ == "__main__":
     unittest.main()
