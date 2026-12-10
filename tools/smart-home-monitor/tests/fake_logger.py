@@ -139,14 +139,14 @@ class FakeLogger:
     # ---------------------------------------------------------------- MQTT
 
     def publish_config(self) -> None:
-        document = {"device_id": self.device_id, "firmware": "V01.00.00", **self.config, "meters": self.meters}
+        document = {"firmware": "V01.00.00", **self.config, "meters": self.meters}
         self.client.publish(f"{PREFIX}/config/{self.device_id}", json.dumps(document), qos=1, retain=True)
 
     def on_connect(self, client, userdata, flags, reason_code, properties=None):
         if reason_code.is_failure:
             print(f"broker refused: {reason_code}", file=sys.stderr)
             return
-        client.publish(f"{PREFIX}/status/{self.device_id}", json.dumps({"device_id": self.device_id, "online": True}),
+        client.publish(f"{PREFIX}/status/{self.device_id}", json.dumps({"online": True}),
                        qos=1, retain=True)
         client.subscribe(f"{PREFIX}/cmd/{self.device_id}", qos=1)
         self.publish_config()
@@ -164,7 +164,7 @@ class FakeLogger:
     def records(self):
         while True:
             time.sleep(self.config["poll_ms"] / 1000)
-            record = {"device_id": self.device_id, "building": self.config["building"],
+            record = {"building": self.config["building"],
                       "station": self.config["station"] or None, "seq": self.seq, "boot": 1,
                       "uptime_s": int(time.time() - self.started),
                       "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "meters": self.readings()}
@@ -175,7 +175,7 @@ class FakeLogger:
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.device_id)
         if user:
             client.username_pw_set(user, password)
-        client.will_set(f"{PREFIX}/status/{self.device_id}", json.dumps({"device_id": self.device_id, "online": False}),
+        client.will_set(f"{PREFIX}/status/{self.device_id}", json.dumps({"online": False}),
                         qos=1, retain=True)
         client.on_connect = self.on_connect
         client.on_message = self.on_message

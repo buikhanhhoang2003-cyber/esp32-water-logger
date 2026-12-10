@@ -44,17 +44,19 @@ function preview (payload) {
 // means records were lost and a seq already seen is a resend (the server drops it).
 const lastSeq = new Map()
 
-function checkSequence (payload) {
+// Records name their device only in the topic: water-logger/readings/<device id>.
+function checkSequence (topic, payload) {
   let record
   try {
     record = JSON.parse(payload.toString('utf8'))
   } catch {
     return ''
   }
-  if (typeof record?.device_id !== 'string' || !Number.isInteger(record.seq)) return ''
-  const last = lastSeq.get(record.device_id)
+  const device = topic.split('/').pop()
+  if (!device || !Number.isInteger(record?.seq)) return ''
+  const last = lastSeq.get(device)
   if (last !== undefined && record.seq <= last) return `  seq ${record.seq} GỬI LẠI (đã nhận)`
-  lastSeq.set(record.device_id, record.seq)
+  lastSeq.set(device, record.seq)
   if (last === undefined || record.seq === last + 1) return `  seq ${record.seq}`
   const missing = record.seq - 1 > last + 1 ? `${last + 1}-${record.seq - 1}` : `${last + 1}`
   return `  seq ${record.seq}  MẤT seq ${missing}`
@@ -77,7 +79,7 @@ broker.on('subscribe', (subscriptions, client) => {
 broker.on('publish', (packet, client) => {
   if (!client) return // the broker's own $SYS messages
   console.log(`${stamp()}  NHẬN     ${packet.topic}  qos=${packet.qos}  ${packet.payload.length} byte  từ ${client.id}` +
-              checkSequence(packet.payload))
+              checkSequence(packet.topic, packet.payload))
   console.log(`           ${preview(packet.payload)}`)
   const record = {
     received_at: new Date().toISOString(),
