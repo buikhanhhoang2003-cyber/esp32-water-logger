@@ -141,9 +141,10 @@ menu "Water logger"
         string "Device identifier (empty = ESP32_ + last 3 MAC bytes)"
         default ""
         help
-            Names this logger in records, heartbeats, the MQTT client ID and the status
-            topic; must be unique per broker. Empty uses ESP32_XXXXXX from the Wi-Fi MAC
-            address. At most 32 characters.
+            Names this logger as the MQTT client ID and at the end of every topic
+            (water-logger/<kind>/<id>; payloads do not repeat it); must be unique per
+            broker. Empty uses ESP32_XXXXXX from the Wi-Fi MAC address. At most 32
+            characters.
 
     config LOGGER_MQTT_HEARTBEAT_TOPIC
         string "MQTT heartbeat topic prefix (empty disables heartbeats)"

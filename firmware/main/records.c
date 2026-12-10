@@ -47,7 +47,6 @@ void records_store(void)
     char ts[TELEMETRY_TS_LEN];
     esp_err_t err;
     telemetry_meta_t meta = {
-        .device_id = device_id(),
         .building = config->building,
         .station = config->station,
         .seq = record_queue_ready() ? record_queue_next_seq() : unqueued_seq++,
@@ -122,7 +121,6 @@ static bool send_heartbeat(void)
     meters_bus_state_t bus;
     esp_err_t err;
     telemetry_heartbeat_t heartbeat = {
-        .device_id = device_id(),
         .building = config->building,
         .station = config->station,
         .firmware = device_firmware(),

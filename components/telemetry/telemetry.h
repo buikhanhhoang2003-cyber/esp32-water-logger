@@ -13,9 +13,9 @@
 /* "2026-10-10T04:44:10Z" plus the terminating NUL. */
 #define TELEMETRY_TS_LEN 21
 
-/* Identifies one record; the server drops duplicates by (device_id, seq). */
+/* Identifies one record; the server drops duplicates by (device ID from the topic, seq).
+ * Records and heartbeats carry no device ID: their topic ends in it. */
 typedef struct {
-    const char *device_id;
     const char *building;  /* NULL or "": the record carries "building": null */
     const char *station;   /* the same for "station" */
     uint32_t seq;
@@ -25,7 +25,6 @@ typedef struct {
 } telemetry_meta_t;
 
 typedef struct {
-    const char *device_id;
     const char *building;
     const char *station;
     const char *firmware;
@@ -52,7 +51,7 @@ void telemetry_format_time(int64_t epoch_s, char out[TELEMETRY_TS_LEN]);
 /* Callers release every returned string with telemetry_free(). NULL on error or when larger
  * than max_bytes.
  *
- * Record: {"device_id","building","station","seq","boot","uptime_s","ts",
+ * Record: {"building","station","seq","boot","uptime_s","ts",
  *          "meters":[{"type":"electric","addr":11,"status":"ok","voltage_v":..,"current_a":..,
  *                     "power_w":..,"energy_kwh":..},
  *                    {"type":"water","addr":51,"status":"unsupported","total_m3":null,"flow_m3h":null}]} */

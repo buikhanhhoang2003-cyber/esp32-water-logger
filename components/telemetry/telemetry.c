@@ -106,7 +106,7 @@ char *telemetry_record(const telemetry_meta_t *meta, const meter_t meters[], con
     cJSON *array;
     bool ok;
 
-    if (meta == NULL || meta->device_id == NULL || (count > 0 && (meters == NULL || readings == NULL)) ||
+    if (meta == NULL || (count > 0 && (meters == NULL || readings == NULL)) ||
         count > METER_MAX_COUNT || max_bytes == 0) {
         return NULL;
     }
@@ -114,8 +114,7 @@ char *telemetry_record(const telemetry_meta_t *meta, const meter_t meters[], con
     if (root == NULL) {
         return NULL;
     }
-    ok = cJSON_AddStringToObject(root, "device_id", meta->device_id) != NULL &&
-         add_name(root, "building", meta->building) && add_name(root, "station", meta->station) &&
+    ok = add_name(root, "building", meta->building) && add_name(root, "station", meta->station) &&
          cJSON_AddNumberToObject(root, "seq", (double)meta->seq) != NULL &&
          cJSON_AddNumberToObject(root, "boot", (double)meta->boot) != NULL &&
          cJSON_AddNumberToObject(root, "uptime_s", (double)meta->uptime_s) != NULL &&
@@ -199,7 +198,7 @@ char *telemetry_heartbeat(const telemetry_heartbeat_t *heartbeat, const meter_t 
     cJSON *array;
     bool ok;
 
-    if (heartbeat == NULL || heartbeat->device_id == NULL || (count > 0 && (meters == NULL || readings == NULL)) ||
+    if (heartbeat == NULL || (count > 0 && (meters == NULL || readings == NULL)) ||
         count > METER_MAX_COUNT || (heartbeat->scan_found == NULL && heartbeat->scan_found_count != 0) ||
         (heartbeat->scan_missing == NULL && heartbeat->scan_missing_count != 0) ||
         max_bytes == 0) {
@@ -209,8 +208,7 @@ char *telemetry_heartbeat(const telemetry_heartbeat_t *heartbeat, const meter_t 
     if (root == NULL) {
         return NULL;
     }
-    ok = cJSON_AddStringToObject(root, "device_id", heartbeat->device_id) != NULL &&
-         add_name(root, "building", heartbeat->building) && add_name(root, "station", heartbeat->station) &&
+    ok = add_name(root, "building", heartbeat->building) && add_name(root, "station", heartbeat->station) &&
          telemetry_add_string_or_null(root, "firmware", heartbeat->firmware) &&
          telemetry_add_string_or_null(root, "ts", heartbeat->ts) &&
          cJSON_AddNumberToObject(root, "uptime_s", (double)heartbeat->uptime_s) != NULL &&

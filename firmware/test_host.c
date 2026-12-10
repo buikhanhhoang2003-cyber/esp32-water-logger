@@ -73,7 +73,7 @@ static void test_record(void)
          .power_w = {true, 486.2}, .energy_kwh = {false, 0}},
         {.status = METER_STATUS_UNSUPPORTED},
     };
-    telemetry_meta_t meta = {.device_id = "ESP32_ABCDEF", .building = "B1", .station = "T1-01", .seq = 7, .boot = 3, .uptime_s = 42,
+    telemetry_meta_t meta = {.building = "B1", .station = "T1-01", .seq = 7, .boot = 3, .uptime_s = 42,
                              .ts = "2026-12-09T03:00:00Z"};
     char *text = telemetry_record(&meta, meters, readings, 2, 4096);
     cJSON *root = cJSON_Parse(text);
@@ -86,6 +86,7 @@ static void test_record(void)
     assert(strcmp(cJSON_GetObjectItem(root, "building")->valuestring, "B1") == 0);
     assert(strcmp(cJSON_GetObjectItem(root, "station")->valuestring, "T1-01") == 0);
     assert(cJSON_GetObjectItem(root, "seq")->valueint == 7);
+    assert(cJSON_GetObjectItem(root, "device_id") == NULL);  /* the topic names the device */
     assert(strcmp(cJSON_GetObjectItem(electric, "type")->valuestring, "electric") == 0);
     assert(cJSON_GetObjectItem(electric, "addr")->valueint == 11);
     assert(strcmp(cJSON_GetObjectItem(electric, "event")->valuestring, "assigned") == 0);
@@ -134,7 +135,7 @@ static void test_heartbeat_and_fill(void)
     meter_reading_t readings[1] = {{.status = METER_STATUS_TIMEOUT}};
     uint8_t found[2] = {11, 30};
     uint8_t missing[1] = {14};
-    telemetry_heartbeat_t heartbeat = {.device_id = "D", .building = "B", .firmware = "1.0", .new_meter = "none",
+    telemetry_heartbeat_t heartbeat = {.building = "B", .firmware = "1.0", .new_meter = "none",
                                        .scan_done = true, .scan_found = found, .scan_found_count = 2,
                                        .scan_missing = missing, .scan_missing_count = 1};
     char *text = telemetry_heartbeat(&heartbeat, meters, readings, 1, 4096);
@@ -143,13 +144,14 @@ static void test_heartbeat_and_fill(void)
 
     printf("heartbeat: %s\n", text);
     assert(cJSON_GetObjectItem(meter, "addr")->valueint == 14);
+    assert(cJSON_GetObjectItem(root, "device_id") == NULL);
     assert(strcmp(cJSON_GetObjectItem(meter, "status")->valuestring, "timeout") == 0);
     assert(cJSON_GetArraySize(cJSON_GetObjectItem(cJSON_GetObjectItem(root, "scan"), "found")) == 2);
     assert(cJSON_GetArrayItem(cJSON_GetObjectItem(cJSON_GetObjectItem(root, "scan"), "missing"), 0)->valueint == 14);
     cJSON_Delete(root);
     telemetry_free(text);
 
-    char *filled = telemetry_fill_ts("{\"device_id\":\"D\",\"boot\":3,\"uptime_s\":40,\"ts\":null,\"meters\":[]}",
+    char *filled = telemetry_fill_ts("{\"boot\":3,\"uptime_s\":40,\"ts\":null,\"meters\":[]}",
                                      3, 100, 1765249260, 4096);
     assert(filled != NULL && strstr(filled, "\"ts\":\"2025-12-09T03:00:00Z\"") != NULL);
     telemetry_free(filled);

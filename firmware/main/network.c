@@ -44,16 +44,14 @@ static esp_err_t start_mqtt(const device_config_t *config)
 {
     static char status_topic[TOPIC_MAX];
     static char command_topic[TOPIC_MAX];
-    static char online[96];
-    static char offline[96];
     mqtt_link_config_t link = {
         .uri = config->mqtt_uri,
         .client_id = device_id(),
         .username = config->mqtt_user,
         .password = config->mqtt_password,
         .status_topic = status_topic,
-        .online_message = online,
-        .offline_message = offline,
+        .online_message = "{\"online\":true}",
+        .offline_message = "{\"online\":false}",
         .command_topic = command_topic,
         .on_command = on_command,
         .reconnect_ms = CONFIG_LOGGER_MQTT_RECONNECT_MS,
@@ -65,8 +63,6 @@ static esp_err_t start_mqtt(const device_config_t *config)
     device_topic(command_topic, CONFIG_LOGGER_MQTT_COMMAND_TOPIC);
     device_topic(response_topic, CONFIG_LOGGER_MQTT_RESPONSE_TOPIC);
     device_topic(config_topic, CONFIG_LOGGER_MQTT_CONFIG_TOPIC);
-    snprintf(online, sizeof(online), "{\"device_id\":\"%s\",\"online\":true}", device_id());
-    snprintf(offline, sizeof(offline), "{\"device_id\":\"%s\",\"online\":false}", device_id());
     return mqtt_link_start(&link);
 }
 
@@ -163,8 +159,7 @@ static char *config_document(void)
     cJSON *meters = telemetry_meter_list_json(config->meters, config->meter_count);
     char *text = NULL;
 
-    if (root != NULL && meters != NULL && cJSON_AddStringToObject(root, "device_id", device_id()) != NULL &&
-        cJSON_AddStringToObject(root, "firmware", device_firmware()) != NULL &&
+    if (root != NULL && meters != NULL && cJSON_AddStringToObject(root, "firmware", device_firmware()) != NULL &&
         cJSON_AddStringToObject(root, "building", config->building) != NULL &&
         cJSON_AddStringToObject(root, "station", config->station) != NULL &&
         cJSON_AddNumberToObject(root, "poll_ms", config->poll_ms) != NULL &&
