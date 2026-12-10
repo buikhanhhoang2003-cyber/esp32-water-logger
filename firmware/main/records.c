@@ -67,7 +67,7 @@ void records_store(void)
             ESP_LOGE(TAG, "Record %lu not stored: %s", (unsigned long)meta.seq, esp_err_to_name(err));
         }
     } else {
-        err = network_publish_acked(CONFIG_LOGGER_MQTT_TOPIC, payload, CONFIG_LOGGER_MQTT_QOS);
+        err = network_send_record(payload);
         if (err == ESP_OK) {
             status_led_sent();
         } else {
@@ -97,7 +97,7 @@ unsigned records_send(int64_t deadline_us)
         }
         /* Recorded before SNTP set the clock: derive its time from the uptime it carries. */
         char *timed = clock ? telemetry_fill_ts(record, record_queue_boot(), uptime, now, PAYLOAD_LIMIT) : NULL;
-        err = network_publish_acked(CONFIG_LOGGER_MQTT_TOPIC, timed != NULL ? timed : record, CONFIG_LOGGER_MQTT_QOS);
+        err = network_send_record(timed != NULL ? timed : record);
         telemetry_free(timed);
         if (err != ESP_OK) {
             ESP_LOGW(TAG, "Record %lu not acknowledged, kept for retry: %s", (unsigned long)seq, esp_err_to_name(err));
@@ -150,7 +150,7 @@ static bool send_heartbeat(void)
         ESP_LOGE(TAG, "Heartbeat serialization failed");
         return false;
     }
-    err = network_publish(CONFIG_LOGGER_MQTT_HEARTBEAT_TOPIC, payload, 0);
+    err = network_send_heartbeat(payload);
     telemetry_free(payload);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "Heartbeat not sent: %s", esp_err_to_name(err));

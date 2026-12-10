@@ -113,8 +113,11 @@ menu "Water logger"
         default ""
 
     config LOGGER_MQTT_TOPIC
-        string "MQTT telemetry topic"
+        string "MQTT telemetry topic prefix"
         default "water-logger/readings"
+        help
+            Records go to <prefix>/<device id>, like every other topic of the logger,
+            so a subscription to +/+/<device id> sees everything of one logger.
 
     config LOGGER_MQTT_QOS
         int "MQTT QoS"
@@ -143,8 +146,10 @@ menu "Water logger"
             address. At most 32 characters.
 
     config LOGGER_MQTT_HEARTBEAT_TOPIC
-        string "MQTT heartbeat topic (empty disables heartbeats)"
+        string "MQTT heartbeat topic prefix (empty disables heartbeats)"
         default "water-logger/heartbeat"
+        help
+            Heartbeats go to <prefix>/<device id>.
 
     config LOGGER_MQTT_STATUS_TOPIC
         string "MQTT online/offline status topic prefix (empty disables)"

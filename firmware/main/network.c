@@ -19,6 +19,8 @@
 
 static const char *TAG = "NETWORK";
 static bool configured;
+static char records_topic[TOPIC_MAX];
+static char heartbeat_topic[TOPIC_MAX];
 static char response_topic[TOPIC_MAX];
 static char config_topic[TOPIC_MAX];
 static bool config_changed = true;
@@ -57,6 +59,8 @@ static esp_err_t start_mqtt(const device_config_t *config)
         .reconnect_ms = CONFIG_LOGGER_MQTT_RECONNECT_MS,
     };
 
+    device_topic(records_topic, CONFIG_LOGGER_MQTT_TOPIC);
+    device_topic(heartbeat_topic, CONFIG_LOGGER_MQTT_HEARTBEAT_TOPIC);
     device_topic(status_topic, CONFIG_LOGGER_MQTT_STATUS_TOPIC);
     device_topic(command_topic, CONFIG_LOGGER_MQTT_COMMAND_TOPIC);
     device_topic(response_topic, CONFIG_LOGGER_MQTT_RESPONSE_TOPIC);
@@ -130,14 +134,20 @@ esp_err_t network_reply(const char *json, bool wait_ack)
                     : mqtt_link_publish(response_topic, json, 1, false);
 }
 
-esp_err_t network_publish_acked(const char *topic, const char *payload, int qos)
+esp_err_t network_send_record(const char *payload)
 {
-    return mqtt_link_publish_acked(topic, payload, qos, ACK_TIMEOUT_MS);
+    if (records_topic[0] == '\0') {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return mqtt_link_publish_acked(records_topic, payload, CONFIG_LOGGER_MQTT_QOS, ACK_TIMEOUT_MS);
 }
 
-esp_err_t network_publish(const char *topic, const char *payload, int qos)
+esp_err_t network_send_heartbeat(const char *payload)
 {
-    return mqtt_link_publish(topic, payload, qos, false);
+    if (heartbeat_topic[0] == '\0') {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return mqtt_link_publish(heartbeat_topic, payload, 0, false);
 }
 
 void network_config_changed(void)
