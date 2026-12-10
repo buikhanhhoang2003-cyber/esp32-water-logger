@@ -25,7 +25,7 @@ Quyền trên broker (`setup-broker.sh`): tài khoản ESP32 chỉ gửi đượ
 ## Bản ghi (`water-logger/readings/<id>`)
 
 ```json
-{"device_id":"ESP32_A1B2C3","building":"building_1","station":"T1-01","seq":1234,"boot":7,"uptime_s":3605,
+{"building":"building_1","station":"T1-01","seq":1234,"boot":7,"uptime_s":3605,
  "ts":"2026-12-09T03:00:00Z",
  "meters":[
    {"type":"electric","addr":11,"status":"ok","voltage_v":229.6,"current_a":2.315,"power_w":486.2,"energy_kwh":1234.56},
@@ -33,6 +33,9 @@ Quyền trên broker (`setup-broker.sh`): tài khoản ESP32 chỉ gửi đượ
    {"type":"water","addr":51,"status":"unsupported","total_m3":null,"flow_m3h":null}]}
 ```
 
+- Bản ghi, heartbeat, `status` và `config` không chứa `device_id`: lấy từ phần cuối topic
+  (`water-logger/readings/ESP32_A1B2C3` → `ESP32_A1B2C3`). Riêng trả lời lệnh `info` vẫn có `device_id`
+  (qua USB không có topic).
 - Server ánh xạ **(device_id, addr) → phòng**; board không biết phòng.
 - `building` (mã tòa) và `station` (mã trạm, ví dụ `T1-01`) do người lắp đặt đặt bằng app để nhận ra board;
   chưa đặt thì là `null`. Định danh kỹ thuật vẫn là `device_id` (theo MAC, không đổi, không trùng): server nên

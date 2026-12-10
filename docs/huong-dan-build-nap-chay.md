@@ -79,7 +79,7 @@ I (...) LOGGER: Cycle duration=... ms; meters=2 ok=1 failed=0; records sent=1 pe
 3. Cửa sổ broker hiện `KẾT NỐI`, rồi cứ 10 giây một dòng `NHẬN water-logger/readings/<device_id>`, ví dụ:
 
 ```json
-{"device_id":"ESP32_A1B2C3","building":"building_1","seq":12,"boot":3,"uptime_s":130,"ts":"2026-12-09T03:00:00Z",
+{"building":"building_1","seq":12,"boot":3,"uptime_s":130,"ts":"2026-12-09T03:00:00Z",
  "meters":[{"type":"electric","addr":11,"status":"ok","voltage_v":229.6,"current_a":0.42,"power_w":91.3,"energy_kwh":12.5}]}
 ```
 
