@@ -99,4 +99,4 @@ python tests/fake_logger.py --host <broker> --user esp32 --password <mật khẩ
 
 Một board giả trả lời đúng các lệnh qua MQTT (`ESP32_FAKE01`). Test phần giao thức: `dev.bat test`.
 
-Giao thức lệnh, topic MQTT và dạng bản ghi: [docs/giao-thuc-lenh.md](../../docs/giao-thuc-lenh.md).
+Giao thức lệnh, topic MQTT và dạng bản ghi: [docs/giao-thuc-lenh.md](../docs/giao-thuc-lenh.md).

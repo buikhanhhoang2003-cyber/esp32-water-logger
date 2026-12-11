@@ -28,7 +28,7 @@ $Root = $PSScriptRoot
 $LoggerFw = Join-Path $Root "firmware"
 $BridgeFw = Join-Path $Root "tools\ddsu666\firmware"
 $Gui = Join-Path $Root "tools\ddsu666\gui"
-$Shm = Join-Path $Root "tools\smart-home-monitor"
+$Shm = Join-Path $Root "app"
 $Broker = Join-Path $Root "tools\local-broker"
 $LinuxBroker = Join-Path $Root "server"
 $VersionFile = Join-Path $LoggerFw "version.txt"
@@ -46,7 +46,7 @@ Firmware logger (firmware\)
   version        xem phiên bản firmware (firmwareersion.txt, dạng Vxx.yy.zz);
                  version patch | minor | major: tăng một bậc; version V01.02.03: đặt hẳn
 
-Smart Home Monitor (tools\smart-home-monitor\)
+Smart Home Monitor (app\)
   shm            mở app: cấu hình board qua USB (Wi-Fi, MQTT, danh sách đồng hồ), quản lý qua MQTT
 
 Công cụ đồng hồ DDSU666 (tools\ddsu666\)

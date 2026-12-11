@@ -895,7 +895,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ actions
 
     def _pick_firmware(self) -> None:
-        start = self.ota_file.text() or os.path.join(os.path.dirname(__file__), "..", "..", "..", "firmware", "build")
+        start = self.ota_file.text() or os.path.join(os.path.dirname(__file__), "..", "..", "firmware", "build")
         path, _ = QFileDialog.getOpenFileName(self, "Chọn firmware", start, "Firmware ESP32 (*.bin)")
         if path:
             self.ota_file.setText(path)

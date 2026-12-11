@@ -50,7 +50,7 @@ dev.bat shm
 `flash` nạp firmware (lần đầu với firmware này **bắt buộc qua USB**: nó đổi bảng phân vùng sang hai phân
 vùng ứng dụng cho OTA; các bản ghi còn chờ gửi trên board cũ bị mất). `shm` mở **Smart Home Monitor**: cắm
 board qua USB rồi đặt Wi-Fi, broker, mã tòa và danh sách đồng hồ ngay trên board, không cần build lại. Xem
-[tools/smart-home-monitor/README.md](../tools/smart-home-monitor/README.md).
+[app/README.md](../app/README.md).
 
 `dev.bat config` (menu **Water logger**) chỉ còn đặt **giá trị mặc định** cho board chưa cấu hình (Wi-Fi,
 broker, mã tòa, chu kỳ đọc) và phần cứng (UART, TX/RX/RTS, baud: giữ mặc định UART2, GPIO16, GPIO17, `-1`,
