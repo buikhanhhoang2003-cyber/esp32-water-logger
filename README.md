@@ -10,7 +10,8 @@ of each module and component: [firmware/README.md](firmware/README.md).
 | Path | Contents |
 | --- | --- |
 | `firmware/` | ESP-IDF project of the logger (`water_logger`) |
-| `components/` | Reusable logger components: meters and Modbus, telemetry JSON, Wi-Fi, MQTT, USB link, OTA, settings, record queue, LEDs ([list](firmware/README.md#components)) |
+| `firmware/hardware/` | Drivers: Modbus RTU on RS485, DDSU666 meter, meter types, status LEDs, USB command line ([list](firmware/README.md#layers)) |
+| `firmware/middleware/` | Services: Wi-Fi, MQTT, OTA, settings and record queue in NVS, telemetry JSON, RS485 bus upkeep |
 | `tools/smart-home-monitor/` | PC app (Python/Qt): configure a logger over USB (Wi-Fi, broker, meter list), manage and update loggers over MQTT ([README](tools/smart-home-monitor/README.md)); commands and topics in [docs/giao-thuc-lenh.md](docs/giao-thuc-lenh.md) |
 | `tools/ddsu666/` | PC app and ESP32 RS485 bridge firmware to read and configure CHINT DDSU666 meters ([README](tools/ddsu666/README.md)) |
 | `tools/local-broker/` | Local MQTT broker (Node.js) that receives the logger's messages during tests |

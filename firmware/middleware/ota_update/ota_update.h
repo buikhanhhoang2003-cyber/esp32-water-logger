@@ -15,7 +15,7 @@
  * within OTA_UPDATE_VERIFY_S, or the board returns to the previous firmware.
  *
  * HTTPS servers are checked against the certificate bundle (public CAs) or, when the build has
- * components/ota_update/server_cert.pem, against that certificate (self-signed server). Over
+ * firmware/middleware/ota_update/server_cert.pem, against that certificate (self-signed server). Over
  * plain HTTP only the SHA-256 protects the image, so it is always required. */
 
 #define OTA_UPDATE_VERIFY_S 300

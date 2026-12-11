@@ -97,7 +97,7 @@ cho board chưa được cấu hình hoặc sau `factory_reset`.
 Bảng phân vùng có hai phân vùng ứng dụng 1.5 MB (`ota_0`, `ota_1`) và hàng đợi 960 KB. Board ghi bản mới
 vào phân vùng không chạy, so SHA-256, rồi khởi động vào bản mới. Bản mới phải kết nối broker (nếu có cấu
 hình) và đọc xong một chu kỳ trong 300 s, nếu không board quay lại bản cũ. Server HTTPS tự ký: đặt chứng
-chỉ vào `components/ota_update/server_cert.pem` rồi build; không có file đó thì chỉ tin CA công cộng.
+chỉ vào `firmware/middleware/ota_update/server_cert.pem` rồi build; không có file đó thì chỉ tin CA công cộng.
 
 **Trong lúc tải bản mới, board ưu tiên việc tải:**
 

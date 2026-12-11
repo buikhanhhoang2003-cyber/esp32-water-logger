@@ -2,8 +2,10 @@
 # in this exact order for cmake to work correctly
 cmake_minimum_required(VERSION 3.22)
 
-# The project's components live next to firmware/, not inside it.
-set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../components")
+# Components in layers; a layer uses only the layers below it:
+#   hardware/    drivers of the ESP32 peripherals and of the devices on the wires (RS485 meters, LEDs, USB UART)
+#   middleware/  services that know nothing of the board wiring or of the logger (Wi-Fi, MQTT, OTA, NVS, JSON)
+set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/hardware" "${CMAKE_CURRENT_LIST_DIR}/middleware")
 
 # Firmware version, reported by the board ("firmware" in info, heartbeat and config) and shown by
 # Smart Home Monitor before an update. Change it with: dev.bat version patch|minor|major|Vxx.xx.xx
