@@ -5,7 +5,7 @@
 
 import sys
 
-from shm.gui import run
+from shm.application.main_window import run
 
 if __name__ == "__main__":
     sys.exit(run(sys.argv))

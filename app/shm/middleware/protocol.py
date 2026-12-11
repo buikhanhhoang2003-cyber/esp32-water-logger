@@ -3,8 +3,7 @@
 Commands are JSON objects {"id": n, "cmd": "...", ...}; the reply echoes "id" and "cmd" and
 carries "ok" plus "error" when it failed.
 
-* USB: one line per command, '@' then the JSON. The board's log shares the port; its lines
-  never start with '@', so every other line is log.
+* USB: one line per command, '@' then the JSON (framing: shm/hardware/usb.py).
 * MQTT: the command is published to <prefix>/cmd/<device_id>, the reply arrives on
   <prefix>/resp/<device_id>.
 """
@@ -16,7 +15,6 @@ import json
 import re
 from dataclasses import dataclass
 
-MARK = "@"
 METER_TYPES = ("electric", "water")
 MIN_ADDRESS = 2
 MAX_ADDRESS = 247
@@ -28,7 +26,6 @@ POLL_MAX_MS = 3_600_000
 USB_ONLY = {"wifi_scan", "factory_reset"}
 NETWORK_KEYS = ("wifi_ssid", "wifi_password", "mqtt_uri", "mqtt_user", "mqtt_password")
 
-_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _ids = itertools.count(1)
 
 
@@ -36,26 +33,8 @@ def next_id() -> int:
     return next(_ids)
 
 
-def encode_usb(payload: dict) -> bytes:
-    text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    return (MARK + text + "\n").encode("utf-8")
-
-
 def encode_mqtt(payload: dict) -> bytes:
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-
-
-def parse_usb_line(raw: str) -> tuple[str, object]:
-    """("reply", dict) for a reply line, ("log", text) for anything else."""
-    line = _ANSI.sub("", raw).rstrip("\r\n")
-    if line.startswith(MARK + "{"):
-        try:
-            value = json.loads(line[1:])
-        except ValueError:
-            return "log", line
-        if isinstance(value, dict):
-            return "reply", value
-    return "log", line
 
 
 def parse_addresses(text: str) -> list[int]:

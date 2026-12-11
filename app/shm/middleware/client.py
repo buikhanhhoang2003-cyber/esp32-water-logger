@@ -6,8 +6,9 @@ from typing import Callable
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from ..hardware.usb import UsbLink
 from . import protocol
-from .links import MqttLink, UsbLink
+from .mqtt_link import MqttLink
 
 ReplyFn = Callable[[dict], None]
 
