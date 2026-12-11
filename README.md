@@ -14,6 +14,7 @@ of each module and component: [firmware/README.md](firmware/README.md).
 | `firmware/middleware/` | Services: Wi-Fi, MQTT, OTA, settings and record queue in NVS, telemetry JSON, RS485 bus upkeep |
 | `tools/smart-home-monitor/` | PC app (Python/Qt): configure a logger over USB (Wi-Fi, broker, meter list), manage and update loggers over MQTT ([README](tools/smart-home-monitor/README.md)); commands and topics in [docs/giao-thuc-lenh.md](docs/giao-thuc-lenh.md) |
 | `tools/ddsu666/` | PC app and ESP32 RS485 bridge firmware to read and configure CHINT DDSU666 meters ([README](tools/ddsu666/README.md)) |
+| `server/` | Linux server setup run by `dev.bat`: Mosquitto broker with per-device ACL (`broker-deploy`), firmware files served by Caddy for OTA (`fw-upload`) |
 | `tools/local-broker/` | Local MQTT broker (Node.js) that receives the logger's messages during tests |
 | `references/` | Vendor sample code for the iMaker ESP32 board |
 | `dev.bat`, `dev.ps1` | One script for building, flashing and running all of the above |

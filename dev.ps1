@@ -30,7 +30,7 @@ $BridgeFw = Join-Path $Root "tools\ddsu666\firmware"
 $Gui = Join-Path $Root "tools\ddsu666\gui"
 $Shm = Join-Path $Root "tools\smart-home-monitor"
 $Broker = Join-Path $Root "tools\local-broker"
-$LinuxBroker = Join-Path $Root "tools\linux-broker"
+$LinuxBroker = Join-Path $Root "server"
 $VersionFile = Join-Path $LoggerFw "version.txt"
 
 $Help = @"
