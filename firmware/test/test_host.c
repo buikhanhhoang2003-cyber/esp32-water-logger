@@ -2,7 +2,7 @@
  * in Linux or WSL (IDF = path to esp-idf, for its cJSON):
  *
  *   gcc -std=gnu17 -Wall -Wextra -I firmware/hardware/meter -I firmware/middleware/telemetry -I $IDF/components/json/cJSON \
- *       firmware/test_host.c firmware/hardware/meter/meter.c firmware/middleware/telemetry/telemetry.c \
+ *       firmware/test/test_host.c firmware/hardware/meter/meter.c firmware/middleware/telemetry/telemetry.c \
  *       $IDF/components/json/cJSON/cJSON.c -lm -o /tmp/test_host && /tmp/test_host
  */
 #include <assert.h>

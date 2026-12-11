@@ -57,7 +57,7 @@ add a line to `command_table` in `commands.c`, document it in `docs/giao-thuc-le
 | `meter_bus` | Bus upkeep: new meter at address 1, scan of the listed addresses | `meter`, `ddsu666`, `modbus` |
 | `device_config` | Settings in NVS with menuconfig defaults | `meter` |
 | `record_queue` | Persistent FIFO of records in the `queue` partition | – |
-| `telemetry` | JSON of records, heartbeats and reply pieces (pure, also built on a PC by `test_host.c`) | `meter`, `json` |
+| `telemetry` | JSON of records, heartbeats and reply pieces (pure, also built on a PC by `test/test_host.c`) | `meter`, `json` |
 | `wifi_link` | Wi-Fi station: connect, reconnect, scan, RSSI, IP, power save | – |
 | `mqtt_link` | MQTT client: status/last will, command subscription, publish (acknowledged or not) | – |
 | `ota_update` | Download an image over HTTP(S) (resuming), check SHA-256, rollback helpers | – |
@@ -76,6 +76,6 @@ A new meter model: a driver next to `ddsu666` in `hardware/` that fills `meter_r
 
 ## Tests
 
-- `test_host.c`: meter list and JSON on a PC (command in its header comment).
+- `test/test_host.c`: meter list and JSON on a PC (command in its header comment).
 - `dev.bat test`: Smart Home Monitor, DDSU666 app, broker.
 - On a board: `docs/quy-trinh-test.md`.

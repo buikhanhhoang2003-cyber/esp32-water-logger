@@ -8,7 +8,7 @@
 #include "meter.h"
 
 /* JSON documents the logger sends: records, heartbeats and the pieces command replies reuse.
- * Pure encoding, no I/O, so it also builds and runs on a PC (firmware/test_host.c). */
+ * Pure encoding, no I/O, so it also builds and runs on a PC (firmware/test/test_host.c). */
 
 /* "2026-10-10T04:44:10Z" plus the terminating NUL. */
 #define TELEMETRY_TS_LEN 21
