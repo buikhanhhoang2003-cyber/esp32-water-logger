@@ -100,3 +100,15 @@ python tests/fake_logger.py --host <broker> --user esp32 --password <mật khẩ
 Một board giả trả lời đúng các lệnh qua MQTT (`ESP32_FAKE01`). Test phần giao thức: `dev.bat test`.
 
 Giao thức lệnh, topic MQTT và dạng bản ghi: [docs/giao-thuc-lenh.md](../docs/giao-thuc-lenh.md).
+
+## Cấu trúc mã
+
+Ba lớp như firmware; mỗi lớp chỉ dùng các lớp bên dưới:
+
+| Lớp | Thư mục | Nội dung |
+|---|---|---|
+| application | `shm/application/` | Giao diện Qt. `main_window.py`: khung cửa sổ, panel kết nối, danh sách board; `tabs/`: mỗi tab một file (`overview_tab`, `config_tab`, `meter_tab`, `readings_tab`, `ota_tab`, `log_tab`), ghép vào `MainWindow`; `common.py`, `meter_dialog.py` |
+| middleware | `shm/middleware/` | Không có giao diện: `protocol.py` (lệnh, danh sách đồng hồ, topic, phiên bản), `mqtt_link.py` (kết nối broker), `client.py` (gửi lệnh tới board đang chọn qua USB hoặc MQTT, ghép trả lời theo `id`), `ota.py` (file firmware, SHA-256, máy chủ HTTP) |
+| hardware | `shm/hardware/` | `usb.py`: cổng COM của board, khung dòng `@{json}` |
+
+Test (`tests/`) theo lớp: `test_usb.py`, `test_protocol.py`, `test_ota.py`; `fake_logger.py` là board giả.
