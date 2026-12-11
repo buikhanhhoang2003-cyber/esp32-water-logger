@@ -9,14 +9,16 @@ of each module and component: [firmware/README.md](firmware/README.md).
 
 | Path | Contents |
 | --- | --- |
-| `firmware/` | ESP-IDF project of the logger (`water_logger`) |
-| `firmware/hardware/` | Drivers: Modbus RTU on RS485, DDSU666 meter, meter types, status LEDs, USB command line ([list](firmware/README.md#layers)) |
-| `firmware/middleware/` | Services: Wi-Fi, MQTT, OTA, settings and record queue in NVS, telemetry JSON, RS485 bus upkeep |
-| `app/` | PC app (Python/Qt): configure a logger over USB (Wi-Fi, broker, meter list), manage and update loggers over MQTT ([README](app/README.md)); commands and topics in [docs/giao-thuc-lenh.md](docs/giao-thuc-lenh.md) |
-| `tools/ddsu666/` | PC app and ESP32 RS485 bridge firmware to read and configure CHINT DDSU666 meters ([README](tools/ddsu666/README.md)) |
+| `firmware/` | ESP-IDF project of the logger (`water_logger`), in three layers ([details](firmware/README.md)): |
+| `firmware/application/` | The logger itself: start-up, read cycle, settings, topics, commands, OTA flow |
+| `firmware/middleware/` | Services with no knowledge of the wiring or the logger: Wi-Fi, MQTT, OTA download, settings and record queue in NVS, telemetry JSON, RS485 bus upkeep |
+| `firmware/hardware/` | Drivers: Modbus RTU on RS485, DDSU666 meter, meter types, status LEDs, USB command line |
+| `firmware/test/` | Host test of the meter list and the JSON (runs on a PC) |
+| `app/` | Smart Home Monitor, PC app (Python/Qt): configure a logger over USB (Wi-Fi, broker, meter list), manage and update loggers over MQTT ([README](app/README.md)) |
 | `server/` | Linux server setup run by `dev.bat`: Mosquitto broker with per-device ACL (`broker-deploy`), firmware files served by Caddy for OTA (`fw-upload`) |
 | `tools/local-broker/` | Local MQTT broker (Node.js) that receives the logger's messages during tests |
-| `docs/` | Guides in Vietnamese: build and flash, command protocol and topics, test procedure; `docs/references/`: vendor sample code for the iMaker ESP32 board |
+| `tools/ddsu666/` | PC app and ESP32 RS485 bridge firmware to read and configure CHINT DDSU666 meters ([README](tools/ddsu666/README.md)) |
+| `docs/` | Guides in Vietnamese: build and flash, commands and topics ([giao-thuc-lenh.md](docs/giao-thuc-lenh.md)), test procedure; `docs/references/`: vendor sample code for the iMaker ESP32 board |
 | `dev.bat`, `dev.ps1` | One script for building, flashing and running all of the above |
 
 # Build, flash and run
