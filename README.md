@@ -16,7 +16,7 @@ of each module and component: [firmware/README.md](firmware/README.md).
 | `tools/ddsu666/` | PC app and ESP32 RS485 bridge firmware to read and configure CHINT DDSU666 meters ([README](tools/ddsu666/README.md)) |
 | `server/` | Linux server setup run by `dev.bat`: Mosquitto broker with per-device ACL (`broker-deploy`), firmware files served by Caddy for OTA (`fw-upload`) |
 | `tools/local-broker/` | Local MQTT broker (Node.js) that receives the logger's messages during tests |
-| `references/` | Vendor sample code for the iMaker ESP32 board |
+| `docs/` | Guides in Vietnamese: build and flash, command protocol and topics, test procedure; `docs/references/`: vendor sample code for the iMaker ESP32 board |
 | `dev.bat`, `dev.ps1` | One script for building, flashing and running all of the above |
 
 # Build, flash and run
