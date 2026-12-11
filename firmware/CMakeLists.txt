@@ -3,9 +3,11 @@
 cmake_minimum_required(VERSION 3.22)
 
 # Components in layers; a layer uses only the layers below it:
-#   hardware/    drivers of the ESP32 peripherals and of the devices on the wires (RS485 meters, LEDs, USB UART)
+#   application/ the logger itself (app_main), one component
 #   middleware/  services that know nothing of the board wiring or of the logger (Wi-Fi, MQTT, OTA, NVS, JSON)
-set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/hardware" "${CMAKE_CURRENT_LIST_DIR}/middleware")
+#   hardware/    drivers of the ESP32 peripherals and of the devices on the wires (RS485 meters, LEDs, USB UART)
+set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/application" "${CMAKE_CURRENT_LIST_DIR}/middleware"
+                         "${CMAKE_CURRENT_LIST_DIR}/hardware")
 
 # Firmware version, reported by the board ("firmware" in info, heartbeat and config) and shown by
 # Smart Home Monitor before an update. Change it with: dev.bat version patch|minor|major|Vxx.xx.xx
@@ -17,6 +19,4 @@ endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/version.txt")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
-# "Trim" the build. Include the minimal set of components, main, and anything it depends on.
-idf_build_set_property(MINIMAL_BUILD ON)
 project(water_logger)

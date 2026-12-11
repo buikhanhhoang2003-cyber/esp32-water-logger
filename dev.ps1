@@ -267,7 +267,7 @@ function Update-LoggerSdkconfig {
     $header = Join-Path $LoggerFw "build\config\sdkconfig.h"
     if (Test-Path $header) {
         $built = (Get-Item $header).LastWriteTime
-        $inputs = @("main\Kconfig.projbuild", "sdkconfig.defaults", "partitions.csv", "sdkconfig") |
+        $inputs = @("application\Kconfig.projbuild", "sdkconfig.defaults", "partitions.csv", "sdkconfig") |
             ForEach-Object { Join-Path $LoggerFw $_ } | Where-Object { Test-Path $_ }
         if (@($inputs | Where-Object { (Get-Item $_).LastWriteTime -gt $built }).Count -gt 0) {
             Write-Step "Cấu hình firmware đã đổi: chạy lại idf.py reconfigure"

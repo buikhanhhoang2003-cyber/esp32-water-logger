@@ -16,6 +16,6 @@ dependencies:
 direct_dependencies:
 - espressif/esp-modbus
 - idf
-manifest_hash: b4092c18b68f8819ec3bdc3987060dc5dcf540c0ad6c792dca9055b436acc26f
+manifest_hash: 3a93217c70e897bb2aa5564d98e2f64da1616d5c95d77d6de94adb10b8c8eddc
 target: esp32
 version: 2.0.0

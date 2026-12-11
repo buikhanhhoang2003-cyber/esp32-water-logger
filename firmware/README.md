@@ -4,7 +4,7 @@ ESP-IDF project `water_logger`, in layers; a layer uses only the layers below it
 
 | Layer | Folder | Holds |
 |---|---|---|
-| application | `main/` | The logger: settings, topics, commands, read cycle; one module per job |
+| application | `application/` | The logger: settings, topics, commands, read cycle; one module per job |
 | middleware | `middleware/` | Services with no knowledge of the board wiring or of the logger: Wi-Fi, MQTT, OTA, NVS, JSON |
 | hardware | `hardware/` | Drivers of the ESP32 peripherals and of the devices on the wires: RS485 meters, LEDs, USB UART |
 
@@ -29,7 +29,7 @@ Everything above runs in the main task. Other tasks only queue work for it: the 
 MQTT client post commands (`commands_post`), the OTA download runs in its own task and
 `firmware_update_poll` picks up how it ended. So the modules need no locks.
 
-## `main/` modules
+## `application/` modules
 
 | Module | Job | Uses |
 |---|---|---|
